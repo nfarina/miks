@@ -67,6 +67,15 @@ export interface NavProps {
    * off the page without it.
    */
   hideTabBar?: boolean;
+  /**
+   * Pass true to take the whole screen in split <Navs> while true, like a
+   * route's `fullScreen`, but decided by the page: a drill can open in its
+   * pane and take the screen only for the round itself. It covers the root's
+   * pane and gets back the screen's left edge and fold, through CSS; the
+   * page's host stays its pane's. Not beside the root, which would leave no
+   * Back to it.
+   */
+  fullScreen?: boolean;
   /** Pass true to render a transparent header. */
   transparentHeader?: boolean;
   /** Pass true to render a transparent background. */
@@ -105,6 +114,7 @@ export function NavLayout({
   hideHeaderFade,
   hideBackButton,
   hideTabBar,
+  fullScreen,
   backTo,
   transparentHeader,
   transparent,
@@ -223,6 +233,7 @@ export function NavLayout({
       // Not beside the root of split <Navs>, which has no Back: with the bar
       // gone too, there'd be no way off the page.
       data-hide-tab-bar={!!hideTabBar && !besideRoot}
+      data-full-screen-page={!!fullScreen && !besideRoot}
       data-fit-content={!!fitContent}
       data-regular-width={regularWidth}
       {...StatusBarStyleAttribute(lightStatusBar ? "light" : "default")} // Picked up on by useAutoStatusBar.
@@ -654,7 +665,7 @@ export const StyledNavLayout = styled.div`
      sitting in the top bar's slot beside the island, so content under it
      starts clear. (Content running under the bars gets the header's height.) */
   &[data-extends-under-bars="false"]:not([data-hidden="true"])
-  > *:nth-child(2):not(${StyledBarStrip}) {
+    > *:nth-child(2):not(${StyledBarStrip}) {
     ${provideSafeArea({ top: "0px" })}
   }
 

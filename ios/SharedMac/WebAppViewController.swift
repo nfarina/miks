@@ -124,6 +124,8 @@ class WebAppViewController:
         plugins.append(TitlebarPlugin(webApp: self))
         // The menu bar and its keyboard shortcuts.
         plugins.append(MenuPlugin(webApp: self))
+        // When fingers touch and leave the trackpad, for swipes.
+        plugins.append(TrackpadPlugin(webApp: self))
 
         // Which plugins an app loads is the one genuinely per-app part of this
         // file — everything else here is shared, and where projects differ it

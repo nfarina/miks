@@ -167,7 +167,7 @@ export const Split: StoryObj<typeof Navs> = {
 /**
  * Swipe right anywhere on the book page to go back home (as on iOS): the page
  * follows the finger, then slides away or settles back when let go. Then
- * swipe left to go forward to it again.
+ * swipe left to go forward to it again. Two fingers on a trackpad do the same.
  */
 export const SwipeBack: StoryObj<typeof Navs> = {
   render: () => (

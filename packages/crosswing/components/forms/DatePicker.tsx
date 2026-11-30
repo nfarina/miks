@@ -17,6 +17,7 @@ export function DatePicker({
   title = "Select Date",
   subtitle,
   notice,
+  highlightToday,
 }: {
   defaultDate?: number | null;
   onClose: () => void;
@@ -25,6 +26,8 @@ export function DatePicker({
   title?: string;
   subtitle?: string;
   notice?: ReactNode;
+  /** See CalendarView. */
+  highlightToday?: boolean;
 }) {
   const customPrompt = usePrompt(() => ({
     title: "Enter date",
@@ -64,6 +67,7 @@ export function DatePicker({
         <CalendarView
           selectedRange={defaultDate ? dateRange(defaultDate) : null}
           onDateClick={onDateClick}
+          highlightToday={highlightToday}
         />
       </PageLayout>
     </NavLayout>

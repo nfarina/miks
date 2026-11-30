@@ -41,6 +41,14 @@ export interface NavRouteProps<Path extends string = any> {
    * hiding the root's pane (a recipe, say, that wants the room).
    */
   fullScreen?: boolean;
+  /**
+   * In split <Navs>, this page always goes on top of the right-hand stack,
+   * with a way back to whatever was there, even when its path looks top-level
+   * (one segment past the root). Without it, a top-level page starts the
+   * stack over, which is right for what the root lists but loses your place
+   * when, say, a card opens from the chapter that listed it.
+   */
+  pushed?: boolean;
 }
 
 export function Navs({
@@ -103,7 +111,7 @@ export function Navs({
   // shouldn't be any way to go back further, and also as a safety valve).
   const allLocations = isRootSelected
     ? [location]
-    : splitView && isTopLevel(routes, location, root.location)
+    : splitView && !selected.route.props.pushed && isTopLevel(routes, location, root.location)
       ? [root.location, location]
       : pushLocation(root.location, previousLocations, location, replace);
 
@@ -163,8 +171,19 @@ export function Navs({
     const besideRoot = splitView && index === 1 && !itemFullScreen;
     const backLocation = besideRoot ? undefined : allLocations[index - 1];
 
-    // Get the next location in the universe of these <Navs>.
-    const { location: nextChildLocation } = selectRoute(routes, nextLocation);
+    // Get the next location in the universe of these <Navs>. Split, the root
+    // beside the stack sees the page that stack starts from rather than the
+    // one on top, so its row for that page stays selected (a prefix-active
+    // link) while you go deeper from it. Unless a row is just being tapped,
+    // which is where the stack starts next.
+    const nextSelected = selectRoute(routes, nextLocation);
+    const { location: nextChildLocation } =
+      splitView &&
+      index === 0 &&
+      allLocations.length > 1 &&
+      (nextSelected.route.props.pushed || !isTopLevel(routes, nextLocation, root.location))
+        ? selectRoute(routes, allLocations[1])
+        : nextSelected;
 
     const childContext: RouterContextValue = {
       location: childLocation,
@@ -195,9 +214,7 @@ export function Navs({
   // And left: the page you last came back from, ready just off-screen, in
   // the place it'll take on the stack (so it's the same element once there).
   // (Not if you've just gone there, before the effect below catches up.)
-  const forwardLocation = forwardLocations
-    .at(-1)
-    ?.equals(top, { excludeSearch: true })
+  const forwardLocation = forwardLocations.at(-1)?.equals(top, { excludeSearch: true })
     ? undefined
     : forwardLocations.at(-1);
   const forward = forwardLocation
@@ -232,9 +249,7 @@ export function Navs({
     );
   }
 
-  return (
-    <NavStack back={back} forward={forward} items={items} animation={animation} {...rest} />
-  );
+  return <NavStack back={back} forward={forward} items={items} animation={animation} {...rest} />;
 }
 
 /**
@@ -251,7 +266,8 @@ export function getForwardLocations(
     !!a && !!b && a.equals(b, { excludeSearch: true });
 
   const wentBack =
-    current.length === previous.length - 1 && current.every((location, i) => same(location, previous[i]));
+    current.length === previous.length - 1 &&
+    current.every((location, i) => same(location, previous[i]));
   if (wentBack) return [...forward, previous[previous.length - 1]];
 
   const wentForward =
@@ -347,7 +363,9 @@ export const StyledSplitNavs = styled.div`
     > ${StyledNavs} {
       overflow: visible;
 
-      > .item[data-full-screen="true"] {
+      /* Or one that asks for it (NavLayout's fullScreen). */
+      > .item[data-full-screen="true"],
+      > .item:has([data-full-screen-page="true"]) {
         left: calc(-1 * var(--split-detail-left));
         ${viewportContainer}
         --safe-area-left: var(--split-safe-area-left);

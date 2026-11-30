@@ -30,9 +30,12 @@ export function CalendarView({
   selectedRange,
   onDateClick,
   onMonthClick,
+  highlightToday,
   ...rest
 }: HTMLAttributes<HTMLDivElement> & {
   selectedRange?: DateRange | null;
+  /** Today in bold red, like Apple's Calendar, instead of a primary tint. */
+  highlightToday?: boolean;
   onDateClick?: (date: number) => void;
   onMonthClick?: (date: number) => void;
 }) {
@@ -195,7 +198,7 @@ export function CalendarView({
   }
 
   return (
-    <StyledCalendarView {...rest}>
+    <StyledCalendarView data-highlight-today={!!highlightToday} {...rest}>
       <div className="header">
         <div>Su</div>
         <div>Mo</div>
@@ -395,6 +398,29 @@ export const StyledCalendarView = styled.div`
         &[data-show-month-overlay="true"] > .month-overlay {
           opacity: 1;
         }
+      }
+    }
+  }
+
+  &[data-highlight-today="true"]
+    > .container
+    > .months
+    > .month
+    > .week
+    > .day[data-is-today="true"] {
+    > .number {
+      color: ${colors.red()};
+      font: ${fonts.displayBold({ size: 15, line: "1" })};
+    }
+
+    /* Chosen, it's a red circle instead of the usual one. */
+    &[data-is-range-endcap="true"] {
+      > .range-endcap {
+        background: ${colors.red()};
+      }
+
+      > .number {
+        color: ${colors.white()};
       }
     }
   }

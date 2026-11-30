@@ -83,6 +83,8 @@ export function NavStack({
 
   // On iOS, swipe right from anywhere to go back, as in native apps: the
   // page follows your finger, then slides away or settles back as you let go.
+  // Two fingers on a trackpad do the same (the Mac app, or an iPad with one),
+  // where a browser would have gone through its history instead.
   const stackRef = useRef<HTMLDivElement | null>(null);
   const swipe = useRef<{ item: HTMLElement; width: number } | null>(null);
   const swipes = container === "ios" && animation === "slide";
@@ -126,6 +128,7 @@ export function NavStack({
   useSwipe(stackRef, {
     enabled: swipes && !!back,
     direction: "right",
+    wheel: true,
     onStart: () => {
       const stack = stackRef.current;
       const item = stack && getTopItem(stack);
@@ -144,7 +147,8 @@ export function NavStack({
 
       const { item, width } = swiped;
       const flung = velocity > SWIPE_BACK_VELOCITY && offset > 10;
-      const far = offset > width * SWIPE_BACK_DISTANCE;
+      // Far enough goes too, unless it was flicked back the way it came.
+      const far = offset > width * SWIPE_BACK_DISTANCE && velocity > -SWIPE_BACK_VELOCITY;
 
       if (flung || far) {
         // The keyboard goes with it, rather than once it's gone.
@@ -184,6 +188,7 @@ export function NavStack({
   useSwipe(stackRef, {
     enabled: !!forwardItem,
     direction: "left",
+    wheel: true,
     onStart: () => {
       const stack = stackRef.current;
       const item = stack?.querySelector<HTMLElement>(':scope > .item[data-forward="true"]');
@@ -206,7 +211,7 @@ export function NavStack({
 
       const { item, width } = swiped;
       const flung = velocity > SWIPE_BACK_VELOCITY && offset > 10;
-      const far = offset > width * SWIPE_BACK_DISTANCE;
+      const far = offset > width * SWIPE_BACK_DISTANCE && velocity > -SWIPE_BACK_VELOCITY;
       const going = flung || far;
       // The keyboard goes as the page you're on is covered.
       const covered = stackRef.current && getTopItem(stackRef.current);

@@ -184,6 +184,19 @@ export const StyledButton = styled(Clickable)`
     font: ${fonts.displayMedium({ size: 14, line: "1.3" })};
     gap: 8px;
 
+    /* The big sizes stay big: the main action of a page, or the buttons a
+       drill is answered with, held in a thumb's reach. */
+    &[data-size="larger"],
+    &[data-size="largest"] {
+      min-height: 48px;
+      padding: 10px 22px;
+      font: ${fonts.displayBold({ size: 16, line: "1.3" })};
+
+      ${coarsePointer(css`
+        min-height: 52px;
+      `)}
+    }
+
     > .icon {
       flex-shrink: 0;
       display: flex;

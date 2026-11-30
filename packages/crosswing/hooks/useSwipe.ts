@@ -24,6 +24,11 @@ export interface UseSwipeOptions {
    * there's nothing under the finger to scroll instead.
    */
   overscroll?: boolean;
+  /**
+   * Follows two fingers on a trackpad too (horizontal wheel events), as a
+   * Mac swipes back and forward. See onWheel below for how it ends.
+   */
+  wheel?: boolean;
   /** The swipe has begun: the first move went our way. */
   onStart?: () => void;
   /** Where it's been dragged to, at most once a frame (see overscroll). */
@@ -51,7 +56,7 @@ export function useSwipe(ref: RefObject<HTMLElement | null>, options: UseSwipeOp
     latest.current = options;
   });
 
-  const { enabled, direction } = options;
+  const { enabled, direction, wheel: followsWheel = false } = options;
 
   useEffect(() => {
     const element = ref.current;
@@ -85,7 +90,7 @@ export function useSwipe(ref: RefObject<HTMLElement | null>, options: UseSwipeOp
       };
     }
 
-    function move(e: TouchEvent | MouseEvent, x: number, y: number) {
+    function move(e: TouchEvent | MouseEvent | WheelEvent, x: number, y: number) {
       if (!gesture || gesture.state === "ignored") return;
 
       const along =
@@ -146,15 +151,18 @@ export function useSwipe(ref: RefObject<HTMLElement | null>, options: UseSwipeOp
       ];
     }
 
-    function end() {
+    // `at`: when it was let go, if that may be a while after the last move
+    // (fingers held still, then lifted), which means it was let go at rest.
+    function end(at?: number) {
       const ended = gesture;
       gesture = null;
       if (ended?.frame != null) cancelAnimationFrame(ended.frame);
       if (ended?.state !== "swiping") return;
 
       const [first, last] = [ended.samples[0], ended.samples.at(-1)];
+      const still = at != null && !!last && at - last.time > STILL_AFTER;
       const velocity =
-        first && last && last.time > first.time
+        !still && first && last && last.time > first.time
           ? (last.position - first.position) / (last.time - first.time)
           : 0;
 
@@ -201,6 +209,79 @@ export function useSwipe(ref: RefObject<HTMLElement | null>, options: UseSwipeOp
       window.addEventListener("mouseup", onMouseUp);
     }
 
+    // Two fingers on a trackpad arrive as wheel events, with no touch down
+    // or up: the swipe is where their deltas add up to, as if a finger had
+    // moved that far. The momentum macOS adds after the fingers lift comes as
+    // more of them, so the deltas alone can't say when it was let go. A host
+    // that can tells us (the Mac app's TrackpadPlugin: see
+    // listenForTrackpadPhases), and then the swipe follows the fingers for as
+    // long as they're down, is decided the moment they lift, and the coasting
+    // after is swallowed, as with a touch. Elsewhere (an iPad's trackpad) it
+    // ends once the deltas stop for a moment, momentum and all.
+    let wheel: { x: number; y: number; timer?: ReturnType<typeof setTimeout> } | null = null;
+    // After a swipe the fingers let go of: what's still coming is its momentum.
+    let coasting = false;
+    // A swipe that's finishing (sliding off, or settling back) isn't
+    // grabbed again by fingers that carry on after it ended.
+    let wheelSwipeEnded = -Infinity;
+
+    function endWheel(at?: number) {
+      if (!wheel) return;
+      clearTimeout(wheel.timer);
+      wheel = null;
+      if (gesture?.state === "swiping") {
+        wheelSwipeEnded = performance.now();
+        coasting = true;
+      }
+      end(at);
+    }
+
+    function onWheel(e: WheelEvent) {
+      // A pinch (ctrlKey) is a zoom, not a swipe.
+      if (e.ctrlKey) return;
+
+      const phase = getTrackpadPhase();
+      if (phase && phase !== "began") {
+        // Fingers are off: momentum, or the tail of a swipe already let go.
+        if (coasting) e.preventDefault();
+        return;
+      }
+
+      if (!wheel) {
+        begin(e.target, -1, 0, 0);
+        if (gesture && e.timeStamp - wheelSwipeEnded < WHEEL_SETTLE) gesture.state = "ignored";
+        wheel = { x: 0, y: 0 };
+      }
+
+      const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? element!.clientHeight : 1;
+      // With natural scrolling (the Mac's default) content follows the
+      // fingers, so a delta is the opposite of where they went. WebKit says
+      // when it's off; elsewhere, assume it's on.
+      const natural = (e as { webkitDirectionInvertedFromDevice?: boolean })
+        .webkitDirectionInvertedFromDevice !== false;
+      const sign = natural ? -1 : 1;
+      wheel.x += sign * e.deltaX * scale;
+      wheel.y += sign * e.deltaY * scale;
+      move(e, wheel.x, wheel.y);
+
+      // Told when they lift, it waits for that, however long they rest.
+      if (phase) return;
+      clearTimeout(wheel.timer);
+      wheel.timer = setTimeout(endWheel, WHEEL_QUIET);
+    }
+
+    function onTrackpadPhase(phase: TrackpadPhase) {
+      if (phase === "began") {
+        coasting = false;
+        // Lifted without our hearing, somehow: that one's over.
+        endWheel(performance.now());
+      } else if (phase === "ended") {
+        endWheel(performance.now());
+      }
+    }
+
+    const stopListening = followsWheel ? listenForTrackpadPhases(onTrackpadPhase) : null;
+
     // The touchmove listener is in place before any touch starts, and not
     // passive: WebKit decides whether a touch can be kept from scrolling by
     // the listeners there when it begins, so one added once the touch has
@@ -210,6 +291,8 @@ export function useSwipe(ref: RefObject<HTMLElement | null>, options: UseSwipeOp
     element.addEventListener("touchend", onTouchEnd);
     element.addEventListener("touchcancel", onTouchEnd);
     element.addEventListener("mousedown", onMouseDown);
+    // Not passive, so a swipe can keep the page from scrolling along with it.
+    if (followsWheel) element.addEventListener("wheel", onWheel, { passive: false });
 
     return () => {
       element.removeEventListener("touchstart", onTouchStart);
@@ -217,8 +300,50 @@ export function useSwipe(ref: RefObject<HTMLElement | null>, options: UseSwipeOp
       element.removeEventListener("touchend", onTouchEnd);
       element.removeEventListener("touchcancel", onTouchEnd);
       element.removeEventListener("mousedown", onMouseDown);
+      element.removeEventListener("wheel", onWheel);
+      stopListening?.();
+      if (wheel) clearTimeout(wheel.timer);
     };
-  }, [enabled, direction]);
+  }, [enabled, direction, followsWheel]);
+}
+
+/**
+ * How long wheel events stop for (ms) before a trackpad swipe is over. Long
+ * enough to bridge a frame or two dropped mid-swipe, short enough that a
+ * swipe let go without momentum doesn't hang there.
+ */
+const WHEEL_QUIET = 120;
+
+/** How long (ms) after a trackpad swipe ends before another can start. */
+const WHEEL_SETTLE = 400;
+
+/** Held this long (ms) without moving before it's let go, it was let go at rest. */
+const STILL_AFTER = 60;
+
+export type TrackpadPhase = "began" | "ended" | "momentum";
+
+// The latest phase a host has told us, or null where none does.
+let trackpadPhase: TrackpadPhase | null = null;
+const trackpadListeners = new Set<(phase: TrackpadPhase) => void>();
+
+/** Where the fingers are on the trackpad, if the host says (see onWheel). */
+function getTrackpadPhase(): TrackpadPhase | null {
+  return trackpadPhase;
+}
+
+/**
+ * Hears the host say when fingers touch the trackpad ("began") and leave it
+ * ("ended"), and when its momentum starts ("momentum"). Only the Mac app
+ * does, through its TrackpadPlugin, as `trackpad_onPhase`.
+ */
+function listenForTrackpadPhases(listener: (phase: TrackpadPhase) => void): () => void {
+  const host = window as { trackpad_onPhase?: (phase: TrackpadPhase) => void };
+  host.trackpad_onPhase ??= (phase) => {
+    trackpadPhase = phase;
+    for (const each of trackpadListeners) each(phase);
+  };
+  trackpadListeners.add(listener);
+  return () => trackpadListeners.delete(listener);
 }
 
 /** How far a finger moves before a swipe or a scroll is told apart, in pixels. */
