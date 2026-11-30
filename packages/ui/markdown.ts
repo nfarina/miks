@@ -42,7 +42,19 @@ const highlight = () =>
     },
   });
 
+// Strikethrough only with two tildes, as Claude Code's terminal draws it:
+// marked's GFM takes one too, so "~21% … the other ~$1,000" came out struck.
+const doubleTildeOnly = {
+  tokenizer: {
+    del(src: string) {
+      if (!src.startsWith("~~")) return undefined;
+      return false as const;
+    },
+  },
+};
+
 const marked = new Marked(
+  doubleTildeOnly,
   {
     gfm: true,
     renderer: {
@@ -67,6 +79,7 @@ export function renderMarkdown(text: string, { breaks = false }: { breaks?: bool
 // ids, so links to them (`#getting-started`) go somewhere.
 const slugs = new Map<string, number>();
 const documentMarked = new Marked(
+  doubleTildeOnly,
   { gfm: true },
   highlight(),
   {
