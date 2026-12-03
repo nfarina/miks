@@ -329,6 +329,8 @@ export async function serve({
           return workspaces.setPanel(message.tabId, { open: message.open, view: message.view });
         case "answer":
           return workspaces.answer(message.tabId, message);
+        case "skipAsk":
+          return workspaces.skipAsk(message.tabId, message.text);
         case "createWorkspace":
           workspaces.createWorkspace(message);
           return;

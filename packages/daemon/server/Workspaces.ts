@@ -26,7 +26,7 @@ import { Pane, ZSH_INTEGRATION } from "./Pane.ts";
 import { BackgroundTasks } from "./BackgroundTasks.ts";
 import { GrokTranscript, grokHook } from "./Grok.ts";
 import { AGY_ASKING, AGY_BUSY, AGY_READY, AgyTranscript, agyHook, agyReply, agyTranscriptPath, findAgyConversation } from "./Antigravity.ts";
-import { ClaudeTranscript } from "./ClaudeTranscript.ts";
+import { ClaudeTranscript, SKIPPED_ASK } from "./ClaudeTranscript.ts";
 import { findCodexSession } from "./CodexSessions.ts";
 import { CodexTranscript } from "./CodexTranscript.ts";
 import { Transcript, type TranscriptFormat } from "./Transcript.ts";
@@ -119,6 +119,8 @@ type WorkspaceRecord = {
   cwd: string;
   tabIds: string[];
   activeTabId: string | null;
+  /** The workspace you were in when this one was made, until you go to another. */
+  openedFrom?: string;
 };
 
 /**
@@ -135,6 +137,11 @@ export class Workspaces extends EventEmitter<{
 }> {
   private readonly workspaces: WorkspaceRecord[] = [];
   private activeWorkspaceId: string | null = null;
+  /**
+   * Each new tab's, the tab you were on when it was made, until you go to
+   * another: closing it goes back there, as in Safari.
+   */
+  private tabOpeners = new Map<string, string>();
   private readonly panes = new Map<string, Pane>();
   private readonly agents = new Map<string, AgentState>();
   /** The agent session in each tab, from its hooks, for resuming it. */
@@ -296,6 +303,7 @@ export class Workspaces extends EventEmitter<{
       cwd,
       tabIds: [],
       activeTabId: null,
+      openedFrom: this.activeWorkspaceId ?? undefined,
     };
     this.workspaces.push(workspace);
     this.activeWorkspaceId = workspace.id;
@@ -336,7 +344,9 @@ export class Workspaces extends EventEmitter<{
     const activeTabId = this.findWorkspace(workspaceId)?.activeTabId;
     const pane = activeTabId ? this.panes.get(activeTabId) : undefined;
     const cwd = (await pane?.cwd()) ?? (activeTabId ? this.cwds.get(activeTabId) : undefined);
-    return this.createTab(workspaceId, { cwd, after: activeTabId ?? undefined });
+    const id = this.createTab(workspaceId, { cwd, after: activeTabId ?? undefined });
+    if (id && activeTabId) this.tabOpeners.set(id, activeTabId);
+    return id;
   }
 
   createTab(
@@ -622,6 +632,10 @@ export class Workspaces extends EventEmitter<{
     const workspace = this.findWorkspace(workspaceId);
     if (!workspace) return;
 
+    // Gone elsewhere: closing what's new no longer goes back.
+    if (workspace.id !== this.activeWorkspaceId) for (const each of this.workspaces) delete each.openedFrom;
+    if (tabId && tabId !== workspace.activeTabId && workspace.tabIds.includes(tabId)) this.tabOpeners.clear();
+
     this.activeWorkspaceId = workspace.id;
     if (tabId && workspace.tabIds.includes(tabId)) workspace.activeTabId = tabId;
     if (workspace.activeTabId) this.markSeen(workspace.activeTabId);
@@ -865,6 +879,20 @@ export class Workspaces extends EventEmitter<{
           behavior: "allow",
           updatedInput: { questions: ask.questions, answers, ...(Object.keys(annotations).length > 0 && { annotations }) },
         },
+      },
+    });
+  }
+
+  /**
+   * Turns the questions down, saying something else instead (written in
+   * the panel's composer): Claude gets it as why, and carries on.
+   */
+  skipAsk(tabId: string, text: string) {
+    if (!this.asks.has(tabId) || typeof text !== "string" || !text.trim()) return;
+    this.releaseAsk(tabId, {
+      hookSpecificOutput: {
+        hookEventName: "PermissionRequest",
+        decision: { behavior: "deny", message: `${SKIPPED_ASK}\n\n${text.trim()}` },
       },
     });
   }
@@ -1415,9 +1443,15 @@ export class Workspaces extends EventEmitter<{
       workspace.tabIds.splice(index, 1);
 
       if (workspace.activeTabId === tabId) {
-        // Like closing a browser tab: land on its right-hand neighbor.
-        workspace.activeTabId = workspace.tabIds[Math.min(index, workspace.tabIds.length - 1)] ?? null;
+        // Like closing a browser tab: back to the tab it was opened from, if
+        // you haven't been elsewhere since, else its right-hand neighbor.
+        const opener = this.tabOpeners.get(tabId);
+        workspace.activeTabId =
+          opener && workspace.tabIds.includes(opener)
+            ? opener
+            : (workspace.tabIds[Math.min(index, workspace.tabIds.length - 1)] ?? null);
       }
+      this.tabOpeners.delete(tabId);
 
       if (workspace.tabIds.length === 0) this.removeWorkspace(workspace.id);
     }
@@ -1429,10 +1463,12 @@ export class Workspaces extends EventEmitter<{
     const index = this.workspaces.findIndex((w) => w.id === workspaceId);
     if (index === -1) return;
 
-    this.workspaces.splice(index, 1);
+    const [removed] = this.workspaces.splice(index, 1);
 
     if (this.activeWorkspaceId === workspaceId) {
-      this.activeWorkspaceId = this.workspaces[Math.min(index, this.workspaces.length - 1)]?.id ?? null;
+      // Back to where you were when it was made, as with tabs; else the one now in its place.
+      const opener = removed.openedFrom && this.findWorkspace(removed.openedFrom);
+      this.activeWorkspaceId = opener ? opener.id : (this.workspaces[Math.min(index, this.workspaces.length - 1)]?.id ?? null);
     }
 
     // Nothing to see in no workspaces at all, so closing the last starts afresh.

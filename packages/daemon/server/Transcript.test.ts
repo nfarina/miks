@@ -142,3 +142,25 @@ test("Claude's questions come with their options, and their answers (with notes)
     },
   ]);
 });
+
+test("questions turned down from the panel show what was said instead, as a prompt", () => {
+  // As Claude Code wrote it, from a real run.
+  const rejected = {
+    type: "user",
+    message: {
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          content: "The user skipped these questions and said this instead:\n\nNeither, honestly. I like green.",
+          is_error: true,
+          tool_use_id: "toolu_0177CZ18FdXY5Vhb6Zhm7mHo",
+        },
+      ],
+    },
+    toolUseResult: "Error: The user skipped these questions and said this instead:\n\nNeither, honestly. I like green.",
+  };
+  expect(parseTranscriptLine(line(rejected))).toEqual([
+    { id: "u1", kind: "prompt", text: "Neither, honestly. I like green.", time: Date.parse("2026-10-20T12:00:00.000Z") },
+  ]);
+});

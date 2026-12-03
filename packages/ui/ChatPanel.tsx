@@ -1332,12 +1332,16 @@ function Conversation({ tab, visible, showing }: { tab: Tab; visible: boolean; s
   // The questions the panel can answer: the latest, while its hook waits.
   const items = group(chat?.entries ?? [], status === "working");
   const openAsk = tab.asking ? items.findLast((item) => item.kind === "ask" && !item.answered) : undefined;
-  const canSend = !!session && !asking && !!text.trim();
+  // Sending while the panel could answer turns the questions down, saying
+  // this instead (an older daemon can't).
+  const skipping = !!openAsk && daemon.speaks(25);
+  const canSend = !!session && (!asking || skipping) && !!text.trim();
 
   function send() {
     if (!canSend) return;
     const sent = text.trim();
-    sendToTerminal(tab.id, sent);
+    if (skipping) daemon.send({ type: "skipAsk", tabId: tab.id, text: sent });
+    else sendToTerminal(tab.id, sent);
     // Not crypto.randomUUID(), which a page that isn't a secure context
     // (plain http, as an iPad on Tailscale had) doesn't have: sending threw.
     setPending([...pending, { id: String(++pendingCount.current), text: sent, time: Date.now() }]);
@@ -1351,6 +1355,17 @@ function Conversation({ tab, visible, showing }: { tab: Tab; visible: boolean; s
   }
 
   const pendingCount = useRef(0);
+
+  // One taken back before the agent took it in (↑ in the terminal, while
+  // it was queued, then erased) never reaches the transcript. Anything it
+  // takes starts a turn, so once it's sat still a while, what's still
+  // pending isn't coming.
+  useEffect(() => {
+    if (pending.length === 0 || status === "working" || asking) return;
+    const since = Date.now();
+    const timer = setTimeout(() => setPending((current) => current.filter((sent) => sent.time > since)), 5000);
+    return () => clearTimeout(timer);
+  }, [pending.length, status, asking]);
 
   // ⌃V (or ⌘V with only an image) puts the clipboard's image in Claude's
   // prompt, in the terminal, ahead of what you send from here.
@@ -1503,6 +1518,7 @@ function Conversation({ tab, visible, showing }: { tab: Tab; visible: boolean; s
 
   function placeholder(): string {
     if (!session) return "No agent session";
+    if (skipping) return "Answer above, or say something else";
     if (tab.asking) return `${AGENT_NAMES[agentKind]} is asking you above`;
     if (asking) return `${AGENT_NAMES[agentKind]} is asking something in the terminal`;
     if (status === "working") return "Queue a message";
@@ -1723,7 +1739,7 @@ function Conversation({ tab, visible, showing }: { tab: Tab; visible: boolean; s
           <button
             type="submit"
             className="send"
-            {...tooltip("Send", { hotkey: "cmd+Enter", delay: true })}
+            {...tooltip(skipping ? "Skip the questions and send this" : "Send", { hotkey: "cmd+Enter", delay: true })}
             disabled={!canSend}
             // The field keeps focus, so on a touch screen the keyboard stays
             // up for the next message: a tap would take focus from it first.

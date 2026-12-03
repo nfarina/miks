@@ -8,6 +8,13 @@ import type { TranscriptFormat } from "./Transcript.ts";
  */
 const MAX_ENTRIES = 2000;
 
+/**
+ * What a turned-down question's hook tells Claude (`Workspaces.skipAsk`),
+ * ahead of what you said instead, which is found by it in the rejection
+ * Claude Code wraps it in.
+ */
+export const SKIPPED_ASK = "The user skipped these questions and said this instead:";
+
 /** A line of the conversation's tree: what it follows, and what it says, if anything the panel shows. */
 type Node = { parent: string | null; boundary: boolean; entries: ChatEntry[] };
 
@@ -122,6 +129,8 @@ function parseRecord(record: any): ChatEntry[] {
   if (record.type === "user") {
     const answered = askAnswers(record);
     if (answered) return [{ id, kind: "tool", name: "AskUserQuestion", summary: "Answered", time, answered }];
+    const instead = skippedAsk(content);
+    if (instead) return [{ id, kind: "prompt", text: instead, time }];
     const text =
       typeof content === "string"
         ? content
@@ -186,6 +195,23 @@ function askQuestions(input: unknown): AskQuestion[] | null {
  * the tool returned them, `answers` by question, with `annotations` for
  * notes. Answered nothing (Esc), it's an error result, and so no answers.
  */
+/** What you said instead of answering questions, from the rejection that carried it. */
+function skippedAsk(content: any): string | null {
+  if (!Array.isArray(content)) return null;
+  for (const block of content) {
+    if (block?.type !== "tool_result") continue;
+    const text =
+      typeof block.content === "string"
+        ? block.content
+        : Array.isArray(block.content)
+          ? block.content.map((each: any) => (typeof each?.text === "string" ? each.text : "")).join("\n")
+          : "";
+    const at = text.indexOf(SKIPPED_ASK);
+    if (at !== -1) return text.slice(at + SKIPPED_ASK.length).trim() || null;
+  }
+  return null;
+}
+
 function askAnswers(record: any) {
   const result = record.toolUseResult;
   const block = Array.isArray(record.message?.content)

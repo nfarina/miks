@@ -8,7 +8,7 @@ import type { MachineSettings } from "./settings.ts";
  * Bumped when a message changes shape or appears, so a UI talking to another
  * Mac's daemon can tell it's a different Miks. Before 2 there was none.
  */
-export const PROTOCOL_VERSION = 24;
+export const PROTOCOL_VERSION = 25;
 
 /**
  * What a coding agent in a pane is up to, as reported by its hooks.
@@ -461,7 +461,9 @@ export type ClientMessage =
   /** A tab's panel opened, closed or showing something else, in some window: it goes to the others in `state`. Since protocol 23. */
   | { type: "panel"; tabId: string; open?: boolean; view?: string }
   /** Answers the questions the tab's agent is `asking`. Since protocol 24. */
-  | ({ type: "answer"; tabId: string } & AskAnswers);
+  | ({ type: "answer"; tabId: string } & AskAnswers)
+  /** Turns down the questions the tab's agent is `asking`, telling it this instead. Since protocol 25. */
+  | { type: "skipAsk"; tabId: string; text: string };
 
 //
 // Daemon → client.
