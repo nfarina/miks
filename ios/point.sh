@@ -7,8 +7,8 @@
 # iPhone unlocked.
 #
 # By default it hands over a bundle: it builds and packages the web app from
-# this working tree, serves it from this machine (riot's `bundle` task, over
-# Tailscale), and has the device download and cache it. The app then runs that
+# this working tree, serves it from this machine (the app's Vite dev server,
+# riot's `app` task, over Tailscale), and has the device download and cache it. The app then runs that
 # build against production wherever you take it, laptop closed or not. Naming
 # a server, or --live, points the app at a live Vite server instead, for quick
 # iteration with the laptop at hand. A project that can't package a bundle
@@ -263,12 +263,12 @@ if [[ -z "$LINK_ONLY" && -f "$WORK/prefs.plist" ]] && ! python3 -c 'import plist
   exit 1
 fi
 
-# The bundle is served by the app's hosting emulator, which serves its dist
-# folder from disk, so a rebuild needs no restart. `tailscale serve` is
-# configuration kept by Tailscale itself, not a process: setting it again is a
-# no-op, and it outlasts reboots.
+# The bundle is served by the app's Vite dev server (see
+# packages/app/devBundle.ts), which reads it from dist/ on each request, so a
+# rebuild needs no restart. `tailscale serve` is configuration kept by
+# Tailscale itself, not a process: setting it again is a no-op.
 if [[ "$MODE" == "bundle" ]]; then
-  PORT="$(python3 -c 'import json; print(json.load(open("../packages/app/firebase.json"))["emulators"]["hosting"]["port"])')"
+  PORT="$(grep -oE 'APP_VITE_DEV_PORT = [0-9]+' ../packages/db/urls.ts | grep -oE '[0-9]+$')"
   SERVER="https://$TAILNET_NAME:$PORT"
 
   # The bundle is built from the working tree, so it carries any uncommitted
@@ -285,19 +285,12 @@ if [[ "$MODE" == "bundle" ]]; then
     exit 1
   }
   if command -v riot >/dev/null; then
-    # `tailscale serve` keeps listening on this port on the tailnet addresses,
-    # and the hosting emulator refuses to start on a port anything holds, so
-    # hand it back while the server starts (it's served again just below).
-    if ! curl -sf "http://localhost:$PORT/bundle.json" >/dev/null; then
-      "$TAILSCALE" serve --https="$PORT" off >/dev/null 2>&1 || true
-    fi
-    (cd .. && riot start .:bundle) >/dev/null
-  else
-    curl -sf "http://localhost:$PORT/bundle.json" >/dev/null || {
-      echo "Start the bundle server first: yarn workspace app serve" >&2
-      exit 1
-    }
+    (cd .. && riot start .:app) >/dev/null
   fi
+  curl -sf "http://localhost:$PORT/bundle.json" >/dev/null || {
+    echo "The dev server on port $PORT isn't serving the bundle. Start it first: yarn workspace app dev" >&2
+    exit 1
+  }
   "$TAILSCALE" serve --bg --https="$PORT" "http://localhost:$PORT" >/dev/null
   echo "Serving $(cat ../packages/app/dist/bundle.json) at $SERVER"
 fi
