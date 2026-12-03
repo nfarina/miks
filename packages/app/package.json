@@ -10,7 +10,7 @@
     "start": "electron ."
   },
   "dependencies": {
-    "electron": "^44.11.3",
+    "electron": "^44.11.6",
     "miks": "workspace:*",
     "vite": "8.2.0",
     "ws": "^8.23.0"
