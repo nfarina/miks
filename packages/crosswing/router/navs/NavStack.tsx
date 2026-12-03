@@ -1,4 +1,13 @@
-import { HTMLAttributes, ReactElement, RefObject, use, useEffect, useRef, useState } from "react";
+import {
+  HTMLAttributes,
+  ReactElement,
+  ReactNode,
+  RefObject,
+  use,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { CSSTransition, TransitionGroup } from "react-transition-group";
 import { styled } from "styled-components";
 import { colors } from "../../colors/colors.js";
@@ -6,7 +15,10 @@ import { ErrorBoundary } from "../../components/ErrorBoundary.js";
 import { NoContent } from "../../components/NoContent.js";
 import { getSwipeFinish, useSwipe } from "../../hooks/useSwipe.js";
 import { HostContext } from "../../host/context/HostContext.js";
+import { whenFolded } from "../../host/util/fold.js";
+import { provideSafeArea } from "../../safearea/safeArea.js";
 import { easing } from "../../shared/easing.js";
+import { viewportContainer } from "../../viewport/viewport.js";
 import { RouterLocation } from "../RouterLocation.js";
 import { RouterContext, RouterContextValue } from "../context/RouterContext.js";
 
@@ -19,6 +31,10 @@ export type NavStackItem = {
   ref: RefObject<HTMLDivElement | null>;
   /** Covers the whole of split <Navs>, not just its pane. */
   fullScreen?: boolean;
+  /** Split, which side it's on: the root's pane, or the stack beside it. */
+  pane?: "primary" | "detail";
+  /** Split, the first page beside the root, which replaces rather than pushes. */
+  besideRoot?: boolean;
 };
 
 export function NavStack({
@@ -26,6 +42,8 @@ export function NavStack({
   forward,
   items,
   animation: specifiedAnimation = "auto",
+  split,
+  placeholder,
   ...rest
 }: HTMLAttributes<HTMLDivElement> & {
   back: RouterLocation | null;
@@ -33,6 +51,14 @@ export function NavStack({
   forward?: { location: RouterLocation; item: NavStackItem } | null;
   items: NavStackItem[];
   animation?: NavStackAnimation;
+  /**
+   * Lays the root out in a pane on the left and the rest beside it (see
+   * NavStackItem.pane). The same stack either way, so a page stays mounted
+   * when a rotation brings the room to split or takes it away.
+   */
+  split?: boolean;
+  /** Split, what shows beside the root while nothing else is open. */
+  placeholder?: ReactNode;
 }) {
   // const stackRef = useRef<HTMLDivElement | null>(null);
   const { history } = use(RouterContext);
@@ -135,7 +161,8 @@ export function NavStack({
       if (!stack || !item) return;
       item.style.transition = "none";
       item.dataset.swiping = "true";
-      swipe.current = { item, width: stack.clientWidth };
+      // The page's own width, which split is less than the stack's.
+      swipe.current = { item, width: item.clientWidth };
     },
     onMove: (offset) => {
       if (swipe.current) swipe.current.item.style.transform = `translateX(${offset}px)`;
@@ -196,7 +223,7 @@ export function NavStack({
       // Important, to outdo the forward page's own (see StyledNavs).
       item.style.setProperty("transition", "none", "important");
       item.dataset.swiping = "true";
-      forwardSwipe.current = { item, width: stack.clientWidth };
+      forwardSwipe.current = { item, width: item.clientWidth };
     },
     onMove: (offset) => {
       const swiped = forwardSwipe.current;
@@ -221,7 +248,11 @@ export function NavStack({
       const finish = going
         ? getSwipeFinish(width + 20 - offset, velocity)
         : { duration: 250, easing: easing.outCubic };
-      item.style.setProperty("transition", `transform ${finish.duration}ms ${finish.easing}`, "important");
+      item.style.setProperty(
+        "transition",
+        `transform ${finish.duration}ms ${finish.easing}`,
+        "important",
+      );
       item.style.setProperty(
         "transform",
         going ? "translateX(0px)" : "translateX(calc(100% + 20px))",
@@ -247,7 +278,7 @@ export function NavStack({
   });
 
   return (
-    <StyledNavs ref={stackRef} data-animation={animation} {...rest}>
+    <StyledNavs ref={stackRef} data-animation={animation} data-split={!!split} {...rest}>
       <TransitionGroup component={null}>
         {rendered.map((item) => (
           <CSSTransition
@@ -263,6 +294,8 @@ export function NavStack({
               className="item"
               ref={item.ref}
               data-full-screen={!!item.fullScreen}
+              data-pane={item.pane}
+              data-beside-root={!!item.besideRoot}
               data-forward={item === forwardItem}
               // The page you're on: the last one, not counting the forward page.
               data-top={item === items.at(-1)}
@@ -295,6 +328,7 @@ export function NavStack({
           </CSSTransition>
         ))}
       </TransitionGroup>
+      {split && items.length === 1 && <div className="placeholder">{placeholder}</div>}
     </StyledNavs>
   );
 }
@@ -361,6 +395,87 @@ export const StyledNavs = styled.div`
       bottom: 0px;
       left: 0px;
     }
+  }
+
+  /* Split, like Settings on an iPad. Each pane is a screen of its own to what's
+     inside: width-dependent styles respond to the pane, and there's no fold
+     running through it. A full-screen page has no pane, so it covers both and
+     keeps the screen's left edge and fold. */
+  &[data-split="true"] {
+    /* Where the right-hand side starts, past the root's pane and its hairline. */
+    --split-detail-left: 361px;
+
+    > .item[data-pane],
+    > .placeholder {
+      ${viewportContainer}
+      --fold: none;
+    }
+
+    > .item[data-pane="primary"] {
+      right: auto;
+      width: 360px;
+      border-right: 1px solid ${colors.separator()};
+      ${provideSafeArea({ right: "0px" })}
+
+      /* The page open on the right, unless a link has its own look for that
+         (data-split-selected="own"), like a colored card. */
+      a[data-prefix-active="true"]:not([data-split-selected="own"]) {
+        background: ${colors.buttonBackgroundHover()};
+      }
+    }
+
+    > .item[data-pane="detail"],
+    > .placeholder {
+      left: var(--split-detail-left);
+      ${provideSafeArea({ left: "0px" })}
+    }
+
+    > .placeholder {
+      position: absolute;
+      top: 0px;
+      right: 0px;
+      bottom: 0px;
+      display: flex;
+      flex-flow: column;
+
+      > * {
+        height: 0;
+        flex-grow: 1;
+      }
+    }
+
+    /* A page that asks for the whole screen (NavLayout's fullScreen) breaks
+       out of its pane too, though it keeps the pane's context. */
+    > .item[data-pane="detail"]:has([data-full-screen-page="true"]) {
+      left: 0px;
+      --safe-area-left: inherit;
+      --safe-area-corner-left: inherit;
+      --safe-area-top-bar-left: inherit;
+      --fold: inherit;
+    }
+
+    /* Opening another page from the root swaps the right-hand side outright,
+       and with nothing open it's simply empty, so the page beside the root
+       neither slides in nor out. */
+    > .item[data-beside-root="true"]:is(.enter, .enter-active) {
+      transform: none;
+      transition: none;
+      box-shadow: none;
+    }
+
+    > .item[data-beside-root="true"]:is(.exit, .exit-active) {
+      display: none;
+    }
+
+    /* The fold divides the panes. */
+    ${whenFolded(`
+      --split-detail-left: var(--fold-right);
+
+      > .item[data-pane="primary"] {
+        width: var(--fold-left);
+        border-right: none;
+      }
+    `)}
   }
 
   /* Disabled for now, seems more annoying than helpful. */

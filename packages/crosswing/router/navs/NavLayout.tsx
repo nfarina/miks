@@ -39,6 +39,12 @@ export type NavAccessories = NavAccessory | (NavAccessory | NavAccessory[])[];
 export interface NavProps {
   title?: ReactNode;
   subtitle?: ReactNode;
+  /**
+   * Where the title sits: centered on the bar (iOS), or leading, right after
+   * the left-hand controls. By default it's centered, except on the Mac and
+   * on a wide page of a regular-width screen (iPad), which lead.
+   */
+  titleAlign?: "center" | "leading";
   children?: ReactNode;
   /** One accessory, or several rendered side-by-side in the same slot. */
   left?: NavAccessories | null;
@@ -105,6 +111,7 @@ export interface NavProps {
 export function NavLayout({
   title,
   subtitle,
+  titleAlign,
   children,
   left,
   right,
@@ -245,6 +252,7 @@ export function NavLayout({
         data-container={container}
         data-platform={platform}
         data-regular-width={regularWidth}
+        data-title-align={titleAlign}
         data-hide-separator={!!hideSeparator}
         data-hide-fade={!!hideHeaderFade}
         data-transparent-header={!!transparentHeader}
@@ -359,9 +367,44 @@ const headerTop = `max(var(--safe-area-top-bar-top, ${safeAreaCorners.top()}), 1
 const headerLeft = `var(--safe-area-top-bar-left, ${safeArea.left()})`;
 const headerRight = `var(--safe-area-top-bar-right, ${safeArea.right()})`;
 
+/**
+ * The title centered on the bar, with as much room as that allows, as iOS
+ * does it, in grid sizing alone. Each side is at least as wide as its own
+ * controls, and they share what's left equally, which centers the title. But
+ * the title's column grows to fit its text first, so a long title takes the
+ * spare room on a side with fewer controls, sliding off center rather than
+ * truncating early, and only truncates once it reaches the controls. Sides
+ * with nothing in them (their icons moved to the bar strip, say) give it all
+ * their room.
+ */
+const centeredTitle = css`
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(max-content, 1fr);
+
+  > ${StyledNavTitleView} > .title,
+  > ${StyledNavTitleView} > .subtitle {
+    text-align: center;
+  }
+`;
+
+/** The title right after the left-hand controls, taking all the room to the right ones. */
+const leadingTitle = css`
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+
+  > ${StyledNavTitleView} > .title,
+  > ${StyledNavTitleView} > .subtitle {
+    text-align: left;
+  }
+
+  /* Nothing to hold apart from the title, so less of a gap before it. */
+  > .accessories[data-align="left"]:empty {
+    padding-left: 0;
+  }
+`;
+
 export const StyledNavHeader = styled.div`
-  display: flex;
-  flex-flow: row;
+  display: grid;
+  ${centeredTitle}
+  column-gap: 10px;
   box-sizing: border-box;
   /* Like iOS's bars, built around 44px buttons with a little room below. */
   height: calc(54px + ${headerTop});
@@ -388,22 +431,7 @@ export const StyledNavHeader = styled.div`
     &[data-regular-width="true"] {
       padding-left: ${headerLeft};
       padding-right: ${headerRight};
-
-      > .accessories {
-        width: auto;
-
-        /* Nothing to hold apart from the title, so less of a gap before it. */
-        &[data-align="left"]:empty {
-          padding-left: 10px;
-        }
-      }
-
-      > ${StyledNavTitleView} {
-        > .title,
-        > .subtitle {
-          text-align: left;
-        }
-      }
+      ${leadingTitle}
     }
   }
 
@@ -419,23 +447,9 @@ export const StyledNavHeader = styled.div`
   &[data-platform="macOS"] {
     padding-left: ${safeAreaCorners.left()};
     padding-right: ${safeArea.right()};
-
-    /* The side slots no longer need to match, so they fit their controls. */
-    > .accessories {
-      width: auto;
-
-      /* Nothing to hold apart from the title, so less of a gap before it. */
-      &[data-align="left"]:empty {
-        padding-left: 10px;
-      }
-    }
+    ${leadingTitle}
 
     > ${StyledNavTitleView} {
-      > .title,
-      > .subtitle {
-        text-align: left;
-      }
-
       /* A Mac window's title is smaller than an iOS bar's. */
       > .title {
         font: ${fonts.displayBold({ size: 15, line: "1.2" })};
@@ -475,23 +489,27 @@ export const StyledNavHeader = styled.div`
     }
   }
 
-  /* Wide enough for two buttons, so both sides match and the title stays
-     centered. */
-  > *:nth-child(1) {
-    flex-shrink: 0;
-    width: 112px;
+  /* A caller's choice outranks the platform's. Centered on the Mac sits
+     between the traffic lights' inset and the right edge, a little off the
+     window's middle. */
+  &&[data-title-align="leading"] {
+    ${leadingTitle}
   }
 
-  > *:nth-child(2) {
-    margin: 0 10px;
-    flex-shrink: 0;
-    flex-grow: 1;
-    width: 0;
+  &&[data-title-align="center"] {
+    ${centeredTitle}
   }
 
-  > *:nth-child(3) {
-    flex-shrink: 0;
-    width: 112px;
+  /* Measured by its text, so the grid can size its column, and free to
+     shrink below that, truncating. (Elsewhere it fills a fixed box.) */
+  > ${StyledNavTitleView} {
+    min-width: 0;
+
+    > .title,
+    > .subtitle {
+      width: auto;
+      min-width: 0;
+    }
   }
 
   /* A side slot, holding any number of accessories. */

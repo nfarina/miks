@@ -107,8 +107,10 @@ export function TextArea({
 
   const [innerValue, setInnerValue] = useState(value);
 
-  // If the value unexpectedly changes, reset our internal state.
-  if (autoTrim && innerValue.trim() !== value.trim()) {
+  // If the value unexpectedly changes, reset our internal state. Trimmed, only
+  // a change past the whitespace counts, since we hand back trimmed values;
+  // untrimmed, any change does, like text a parent added or cleared.
+  if (autoTrim ? innerValue.trim() !== value.trim() : innerValue !== value) {
     setInnerValue(value);
   }
 

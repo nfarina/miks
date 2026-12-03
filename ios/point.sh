@@ -28,8 +28,11 @@
 #   ios/point.sh production [page] [device]
 #   ios/point.sh --backend=functions …
 #                                   # a live server, against this machine's local
-#                                   # server (functions) or its emulators
-#                                   # (firestore); `none` for production again
+#                                   # server (functions, with production data);
+#                                   # `none` for production again. Not the
+#                                   # emulators: they're for this machine, and
+#                                   # firebase-tools won't share their ports
+#                                   # with `tailscale serve`
 #   ios/point.sh --restart …        # restart the app on the iPhone or iPad to
 #                                   # deliver the link, for when it isn't taken
 #                                   # up by the running app
@@ -72,9 +75,9 @@ done
 set -- "${ARGS[@]+"${ARGS[@]}"}"
 
 case "$BACKEND" in
-  "" | none | functions | firestore) ;;
+  "" | none | functions) ;;
   *)
-    echo "--backend is none, functions, or firestore, not \"$BACKEND\"." >&2
+    echo "--backend is none or functions, not \"$BACKEND\"." >&2
     exit 1
     ;;
 esac

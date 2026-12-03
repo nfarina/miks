@@ -50,6 +50,25 @@ export const iPadPortraitLayout: HostLayout = {
   orientation: "portrait",
 };
 
+/**
+ * iPad mini (A17 Pro), portrait. Not captured like the rest: its size from the
+ * spec sheet and its insets from the iPad Pro's. It's here for its width, the
+ * narrowest regular-width iPad screen there is.
+ */
+export const iPadMiniPortraitLayout: HostLayout = {
+  width: 744,
+  height: 1133,
+  sizeClass: { horizontal: "regular", vertical: "regular" },
+  safeArea: { bottom: 20, left: 0, right: 0, top: 32 },
+  safeAreaCorners: {
+    horizontal: { bottom: 20, left: 9.5, right: 9.5, top: 32 },
+    vertical: { bottom: 20, left: 0, right: 0, top: 32 },
+  },
+  window: { height: 1133, width: 744, x: 0, y: 0 },
+  screen: { height: 1133, width: 744 },
+  orientation: "portrait",
+};
+
 /** iPad Pro 11-inch (M5), landscape. */
 export const iPadLandscapeLayout: HostLayout = {
   width: 1210,
@@ -426,6 +445,7 @@ export const hostLayoutPresets: {
   },
   { device: "iPad", name: "Portrait", layout: iPadPortraitLayout },
   { device: "iPad", name: "Landscape", layout: iPadLandscapeLayout },
+  { device: "iPad mini", name: "Portrait", layout: iPadMiniPortraitLayout },
   { device: "iPhone Duo", name: "Closed", layout: duoClosedPortraitLayout },
   { device: "iPhone Duo", name: "Closed, landscape", layout: duoClosedLandscapeLayout },
   { device: "iPhone Duo", name: "Book", layout: duoBookLayout },

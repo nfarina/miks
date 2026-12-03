@@ -10,14 +10,27 @@ import { HostLayout } from "./types.js";
 const BAR_STRIP_GAP = 14;
 
 /**
- * Room to keep on each side beyond what the host's safe area says. The safe
- * area covers our bar strip when the system's own status strip shares its
- * edge, but not in Split View on the iPhone Duo, where the status strip is
- * with the other app and ours has only the bar edge to go on. A fold that just
- * clips our window's edge isn't in the safe area either.
+ * Room to keep on each side beyond what CSS `env(safe-area-inset-*)` says.
+ *
+ * The host's safe area already includes the left and right insets (the notch
+ * in landscape, the Duo's side cameras and status strip). Those have to win
+ * when the web side's env() only has the top and bottom, which is what the
+ * page was written against.
+ *
+ * On top of that: the safe area covers our bar strip when the system's own
+ * status strip shares its edge, but not in Split View on the iPhone Duo,
+ * where the status strip is with the other app and ours has only the bar
+ * edge to go on. A fold that just clips our window's edge isn't in the safe
+ * area either.
  */
 function getReserve(layout: HostLayout | undefined): { left: number; right: number } {
-  const reserve = { left: 0, right: 0, ...getEdgeFold(layout) };
+  const fold = getEdgeFold(layout);
+  // Max, not a replace: an edge fold names both sides (the far one as 0) and
+  // must not wipe a safe-area inset on the other side.
+  const reserve = {
+    left: Math.max(layout?.safeArea.left ?? 0, fold?.left ?? 0),
+    right: Math.max(layout?.safeArea.right ?? 0, fold?.right ?? 0),
+  };
 
   const edge = layout?.barEdge;
   const bar = edge && layout.bars?.[edge];
@@ -29,7 +42,7 @@ function getReserve(layout: HostLayout | undefined): { left: number; right: numb
   return reserve;
 }
 
-/** The host's safe area, widened by getReserve. */
+/** The host's safe area, widened by getReserve on the left and right. */
 export function reserveSafeArea(safeArea: SafeArea, layout: HostLayout | undefined): SafeArea {
   const { left, right } = getReserve(layout);
   return {

@@ -21,19 +21,20 @@ import UIKit
 /// to cache (`bundle=1` on a link), which keeps working away from the laptop;
 /// that's what ios/point.sh hands over by default.
 ///
-/// A live Vite server can also be told which backend to use: production, the
-/// machine's local server against production data, or its emulators. That's
-/// the web app's `emulator=` param, which it remembers until told otherwise.
+/// A live Vite server can also be told which backend to use: production, or
+/// the machine's local server against production data. That's the web app's
+/// `emulator=` param, which it remembers until told otherwise. The emulators
+/// (`emulator=firestore`) aren't offered: they're for testing on the machine
+/// itself, and firebase-tools won't share their ports with `tailscale serve`.
 enum DevServer {
     /// The web app's `emulator=` values, as offered when picking a preset.
     enum Backend: String, CaseIterable {
-        case none, functions, firestore
+        case none, functions
 
         var title: String {
             switch self {
             case .none: "Production backend"
             case .functions: "Local functions (production data)"
-            case .firestore: "Emulator (local functions + Firestore)"
             }
         }
 
@@ -41,7 +42,6 @@ enum DevServer {
             switch self {
             case .none: "Production backend"
             case .functions: "Local functions"
-            case .firestore: "Emulator"
             }
         }
     }
@@ -134,8 +134,8 @@ enum DevServer {
         if let server { defaults.set(server, forKey: "development_server") }
         if let bundle { defaults.set(bundle, forKey: "use_cached_web_bundle") }
 
-        // Only a live server can use the emulators, and only one we chose for
-        // it is worth labeling.
+        // Only a live server can use local functions, and only one we chose
+        // for it is worth labeling.
         if server == nil || bundle == true || backend != nil {
             defaults.set(backend?.rawValue, forKey: "development_server_backend")
         }
@@ -161,7 +161,7 @@ enum DevServer {
     /// Handles `<scheme>://dev-server/<name>`, where the name is a preset or
     /// "production"; `<scheme>://dev-server?url=<url>` for any other server,
     /// with `bundle=1` if it serves a bundle to cache; `path=` with any of
-    /// them to open a page there; and `emulator=none|functions|firestore` for a
+    /// them to open a page there; and `emulator=none|functions` for a
     /// live server's backend. Returns false for any other URL.
     static func handle(url: URL, webApp: WebAppViewController?) -> Bool {
         guard url.host == "dev-server" else { return false }
