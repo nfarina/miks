@@ -167,7 +167,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         webAppController.delegate = self
 
         guard usingCachedWebBundle else {
-            webAppController.load(URLString: clientUrl)
+            webAppController.load(URLString: DevServer.launchURL)
             return
         }
 
