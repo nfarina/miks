@@ -279,42 +279,107 @@ class MenuPlugin: WebAppPlugin {
     // Developer settings
     //
 
-    /// Where the app loads from, which iOS keeps in the Settings app. Applied
-    /// on saving (see DevServer), and Developer mode lets `<scheme>://dev-server`
-    /// links switch it too.
+    /// Where the app loads from, picked like the iPhone's home screen quick
+    /// actions: production, or a development server and the backend it
+    /// should use. Developer mode lets `<scheme>://dev-server` links switch it
+    /// too.
     @objc private func showDeveloperSettings() {
         guard let window = webApp.view.window else { return }
         let defaults = UserDefaults.standard
+        let current = DevServer.current
+
+        var servers: [(title: String, url: String?)] = [("Production", nil)]
+        if let thisMac = DevServer.thisMac { servers.append(("This Mac", thisMac)) }
+        servers += DevServer.presets.map { ($0.name, Optional($0.url)) }
+        // A custom address from a link or an older version, so it's still
+        // one click to go back to.
+        if let custom = defaults.string(forKey: "development_server"), !custom.isEmpty,
+           !servers.contains(where: { $0.url == custom }) {
+            servers.append(("Custom (\(custom))", custom))
+        }
+
+        let server = NSPopUpButton()
+        for choice in servers {
+            server.addItem(withTitle: choice.title)
+            server.lastItem?.representedObject = choice.url
+        }
+        server.selectItem(at: servers.firstIndex { $0.url == current } ?? 0)
+
+        let backend = NSPopUpButton()
+        developerBackend = (backend, DevServer.backend)
+        server.target = self
+        server.action = #selector(developerServerChanged(_:))
+        developerServerChanged(server)
 
         let developerMode = NSButton(checkboxWithTitle: "Developer mode", target: nil, action: nil)
         developerMode.state = DevServer.isDeveloperMode ? .on : .off
-        let useServer = NSButton(checkboxWithTitle: "Use development server", target: nil, action: nil)
-        useServer.state = defaults.bool(forKey: "use_development_server") ? .on : .off
-        let server = NSTextField(string: defaults.string(forKey: "development_server") ?? "")
-        server.placeholderString = DevServer.presets.first?.url ?? "https://"
-        let useBundle = NSButton(checkboxWithTitle: "Use cached web bundle", target: nil, action: nil)
-        useBundle.state = defaults.bool(forKey: "use_cached_web_bundle") ? .on : .off
+        developerMode.toolTip = "Lets dev-server links switch servers."
 
-        let stack = NSStackView(views: [developerMode, useServer, server, useBundle])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 8
-        stack.frame = NSRect(x: 0, y: 0, width: 300, height: 106)
-        server.widthAnchor.constraint(equalToConstant: 300).isActive = true
+        let grid = NSGridView(views: [
+            [NSTextField(labelWithString: "Server:"), server],
+            [NSTextField(labelWithString: "Backend:"), backend],
+            [NSGridCell.emptyContentView, developerMode],
+        ])
+        grid.column(at: 0).xPlacement = .trailing
+        grid.rowAlignment = .firstBaseline
+        grid.rowSpacing = 10
+        server.widthAnchor.constraint(equalToConstant: 260).isActive = true
+        backend.widthAnchor.constraint(equalToConstant: 260).isActive = true
+        grid.frame = NSRect(origin: .zero, size: grid.fittingSize)
 
         let alert = NSAlert()
         alert.messageText = "Developer settings"
-        alert.informativeText = "Now loading from \(clientUrl)."
-        alert.accessoryView = stack
+        alert.informativeText = "Now loading from \(clientUrl)\(usingCachedWebBundle ? " (cached bundle)" : "")."
+        alert.accessoryView = grid
         alert.addButton(withTitle: "Save")
         alert.addButton(withTitle: "Cancel")
         alert.beginSheetModal(for: window) { response in
+            self.developerBackend = nil
             guard response == .alertFirstButtonReturn else { return }
             defaults.set(developerMode.state == .on, forKey: "developer_mode")
-            defaults.set(useServer.state == .on, forKey: "use_development_server")
-            defaults.set(server.stringValue, forKey: "development_server")
-            defaults.set(useBundle.state == .on, forKey: "use_cached_web_bundle")
-            DevServer.applySettingsIfChanged(webApp: self.webApp)
+
+            let url = server.selectedItem?.representedObject as? String
+            let picked = backend.isEnabled ? (backend.selectedItem?.representedObject as? String).flatMap(DevServer.Backend.init) : nil
+            guard url != current || picked != DevServer.backend else { return }
+
+            if url == nil {
+                DevServer.select(nil, bundle: true, webApp: self.webApp)
+            } else if let url, picked != nil {
+                DevServer.select(url, bundle: false, backend: picked, webApp: self.webApp)
+            } else {
+                // A custom server keeps whether it serves a bundle.
+                DevServer.select(url, bundle: nil, webApp: self.webApp)
+            }
         }
+    }
+
+    /// The Backend pop-up of the open Developer settings, and the backend in
+    /// use when it opened.
+    private var developerBackend: (popUp: NSPopUpButton, initial: DevServer.Backend?)?
+
+    /// Offers the backends the chosen server can use. Production has its own,
+    /// and a custom server may be a bundle, which has none to pick.
+    @objc private func developerServerChanged(_ sender: NSPopUpButton) {
+        guard let (popUp, initial) = developerBackend else { return }
+        let url = sender.selectedItem?.representedObject as? String
+        let live = url.flatMap { url in
+            DevServer.thisMac == url || DevServer.presets.contains { $0.url == url } ? url : nil
+        }
+
+        popUp.removeAllItems()
+        guard let live else {
+            popUp.addItem(withTitle: url == nil ? DevServer.Backend.none.shortTitle : "As the server has it")
+            popUp.isEnabled = false
+            return
+        }
+
+        let backends = DevServer.backends(for: live)
+        for backend in backends {
+            popUp.addItem(withTitle: backend.title)
+            popUp.lastItem?.representedObject = backend.rawValue
+        }
+        let keep = live == DevServer.current ? initial : nil
+        popUp.selectItem(at: keep.flatMap { backends.firstIndex(of: $0) } ?? 0)
+        popUp.isEnabled = true
     }
 }

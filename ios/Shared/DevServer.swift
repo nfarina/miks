@@ -21,20 +21,22 @@ import UIKit
 /// to cache (`bundle=1` on a link), which keeps working away from the laptop;
 /// that's what ios/point.sh hands over by default.
 ///
-/// A live Vite server can also be told which backend to use: production, or
-/// the machine's local server against production data. That's the web app's
-/// `emulator=` param, which it remembers until told otherwise. The emulators
-/// (`emulator=firestore`) aren't offered: they're for testing on the machine
-/// itself, and firebase-tools won't share their ports with `tailscale serve`.
+/// A live Vite server can also be told which backend to use: production, the
+/// machine's local server against production data, or its emulators. That's
+/// the web app's `emulator=` param, which it remembers until told otherwise.
+/// The emulators (`emulator=firestore`) are only offered for a server on this
+/// machine (the Mac app's "This Mac"): firebase-tools won't share their ports
+/// with `tailscale serve`, so a device reaching a preset can't use them.
 enum DevServer {
-    /// The web app's `emulator=` values, as offered when picking a preset.
+    /// The web app's `emulator=` values, as offered when picking a server.
     enum Backend: String, CaseIterable {
-        case none, functions
+        case none, functions, firestore
 
         var title: String {
             switch self {
             case .none: "Production backend"
             case .functions: "Local functions (production data)"
+            case .firestore: "Local emulator (local functions + Firestore)"
             }
         }
 
@@ -42,8 +44,20 @@ enum DevServer {
             switch self {
             case .none: "Production backend"
             case .functions: "Local functions"
+            case .firestore: "Local emulator"
             }
         }
+    }
+
+    /// The backends a live server can use: the emulators only from this
+    /// machine.
+    static func backends(for server: String) -> [Backend] {
+        isOnThisMachine(server) ? Backend.allCases : [.none, .functions]
+    }
+
+    static func isOnThisMachine(_ server: String) -> Bool {
+        let host = URL(string: server)?.host
+        return host == "localhost" || host == "127.0.0.1"
     }
 
     /// Posted after switching servers. The app delegate starts (or stops) its
@@ -67,6 +81,16 @@ enum DevServer {
             return (String(name), url)
         }
     }
+
+    #if os(macOS)
+    /// The live Vite server on this Mac: the presets' port, which is where
+    /// `tailscale serve` forwards them, on localhost. Only from here are the
+    /// emulators in reach.
+    static var thisMac: String? {
+        guard let port = presets.lazy.compactMap({ URL(string: $0.url)?.port }).first else { return nil }
+        return "http://localhost:\(port)"
+    }
+    #endif
 
     /// The development server in use, or nil for production.
     static var current: String? {
@@ -161,8 +185,9 @@ enum DevServer {
     /// Handles `<scheme>://dev-server/<name>`, where the name is a preset or
     /// "production"; `<scheme>://dev-server?url=<url>` for any other server,
     /// with `bundle=1` if it serves a bundle to cache; `path=` with any of
-    /// them to open a page there; and `emulator=none|functions` for a
-    /// live server's backend. Returns false for any other URL.
+    /// them to open a page there; and `emulator=none|functions|firestore` for
+    /// a live server's backend (the web app falls back from the emulators
+    /// where they're out of reach). Returns false for any other URL.
     static func handle(url: URL, webApp: WebAppViewController?) -> Bool {
         guard url.host == "dev-server" else { return false }
 
@@ -260,7 +285,7 @@ enum DevServer {
         while let presented = presenter.presentedViewController { presenter = presented }
 
         let sheet = UIAlertController(title: name, message: nil, preferredStyle: .actionSheet)
-        for backend in Backend.allCases {
+        for backend in backends(for: server) {
             sheet.addAction(UIAlertAction(title: backend.title, style: .default) { _ in
                 select(server, bundle: false, backend: backend, webApp: webApp)
             })
