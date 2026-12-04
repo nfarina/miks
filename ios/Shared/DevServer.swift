@@ -25,8 +25,9 @@ import UIKit
 /// machine's local server against production data, or its emulators. That's
 /// the web app's `emulator=` param, which it remembers until told otherwise.
 /// The emulators (`emulator=firestore`) are only offered for a server on this
-/// machine (the Mac app's "This Mac"): firebase-tools won't share their ports
-/// with `tailscale serve`, so a device reaching a preset can't use them.
+/// machine ("This Mac", in the Mac app and the simulator): firebase-tools
+/// won't share their ports with `tailscale serve`, so a device reaching a
+/// preset can't use them.
 enum DevServer {
     /// The web app's `emulator=` values, as offered when picking a server.
     enum Backend: String, CaseIterable {
@@ -82,15 +83,24 @@ enum DevServer {
         }
     }
 
-    #if os(macOS)
     /// The live Vite server on this Mac: the presets' port, which is where
     /// `tailscale serve` forwards them, on localhost. Only from here are the
-    /// emulators in reach.
+    /// emulators in reach. Offered in the Mac app and the iOS simulator, which
+    /// shares the Mac's network; nil on a device.
     static var thisMac: String? {
+        #if os(macOS) || targetEnvironment(simulator)
         guard let port = presets.lazy.compactMap({ URL(string: $0.url)?.port }).first else { return nil }
         return "http://localhost:\(port)"
+        #else
+        return nil
+        #endif
     }
-    #endif
+
+    /// The live servers on offer: This Mac where it's in reach, then the
+    /// presets.
+    static var liveServers: [(name: String, url: String)] {
+        (thisMac.map { [("This Mac", $0)] } ?? []) + presets
+    }
 
     /// The development server in use, or nil for production.
     static var current: String? {
@@ -221,11 +231,11 @@ enum DevServer {
     /// leaving any other quick actions the app has alone.
     static func updateShortcutItems() {
         var choices: [(title: String, url: String?)] = [("Production", nil)]
-        choices += presets.map { (title: $0.name, url: Optional($0.url)) }
+        choices += liveServers.map { (title: $0.name, url: Optional($0.url)) }
 
         // A custom address from the Settings app, so it's one tap to go back.
         if let server = defaults.string(forKey: "development_server"), !server.isEmpty,
-           !presets.contains(where: { $0.url == server }) {
+           !liveServers.contains(where: { $0.url == server }) {
             choices.append(("Custom", server))
         }
 
@@ -253,10 +263,10 @@ enum DevServer {
         guard shortcutItem.type == shortcutType else { return false }
         guard isDeveloperMode else { return true }
 
-        // Production and the presets have a known kind; a custom server keeps
-        // whatever the Settings app says.
+        // Production and the live servers have a known kind; a custom server
+        // keeps whatever the Settings app says.
         let server = shortcutItem.userInfo?["url"] as? String
-        if let server, let preset = presets.first(where: { $0.url == server }) {
+        if let server, let preset = liveServers.first(where: { $0.url == server }) {
             chooseBackend(name: preset.name, server: server, webApp: webApp)
         } else {
             select(server, bundle: server == nil ? true : nil, webApp: webApp)

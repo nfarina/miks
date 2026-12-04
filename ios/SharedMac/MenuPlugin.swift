@@ -289,8 +289,7 @@ class MenuPlugin: WebAppPlugin {
         let current = DevServer.current
 
         var servers: [(title: String, url: String?)] = [("Production", nil)]
-        if let thisMac = DevServer.thisMac { servers.append(("This Mac", thisMac)) }
-        servers += DevServer.presets.map { ($0.name, Optional($0.url)) }
+        servers += DevServer.liveServers.map { ($0.name, Optional($0.url)) }
         // A custom address from a link or an older version, so it's still
         // one click to go back to.
         if let custom = defaults.string(forKey: "development_server"), !custom.isEmpty,
@@ -363,7 +362,7 @@ class MenuPlugin: WebAppPlugin {
         guard let (popUp, initial) = developerBackend else { return }
         let url = sender.selectedItem?.representedObject as? String
         let live = url.flatMap { url in
-            DevServer.thisMac == url || DevServer.presets.contains { $0.url == url } ? url : nil
+            DevServer.liveServers.contains { $0.url == url } ? url : nil
         }
 
         popUp.removeAllItems()
