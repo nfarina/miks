@@ -406,8 +406,9 @@ class DaemonClient {
   }
 
   /** Dictation's words: the audio, to text by Groq on the daemon's Mac (Dictation.ts). */
-  async transcribe(audio: Blob): Promise<{ text?: string; error?: string }> {
-    return this.ask({ type: "transcribe", requestId: "", audio: await base64(audio), mime: audio.type }, 40_000);
+  async transcribe(audio: Blob, { id, keep }: { id?: string; keep?: boolean } = {}): Promise<{ text?: string; error?: string; saved?: string }> {
+    // Groq gets two minutes (Dictation.ts), and a long one takes a while to upload.
+    return this.ask({ type: "transcribe", requestId: "", audio: await base64(audio), mime: audio.type, id, keep }, 180_000);
   }
 
   /** A file from a device without the Mac's files, into the daemon's tmpdir: where it went. */
@@ -419,9 +420,9 @@ class DaemonClient {
     if (!this.snapshot.connected) return Promise.resolve({ error: "Not connected to the daemon." });
     if (!this.speaks(11)) return Promise.resolve({ error: "This Mac's Miks is older: restart its daemon (Miks → Restart daemon…)." });
     const requestId = String(++this.requestCount);
-    return new Promise<{ text?: string; path?: string; error?: string }>((resolve) => {
+    return new Promise<{ text?: string; path?: string; error?: string; saved?: string }>((resolve) => {
       const timeout = setTimeout(() => answer({ error: "The daemon didn't answer." }), wait);
-      const answer = (result: { text?: string; path?: string; error?: string }) => {
+      const answer = (result: { text?: string; path?: string; error?: string; saved?: string }) => {
         clearTimeout(timeout);
         this.answers.delete(requestId);
         resolve(result);

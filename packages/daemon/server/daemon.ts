@@ -12,7 +12,7 @@ import { listFiles, readFolder, searchFiles } from "./Search.ts";
 import type { PaneViewer } from "./Pane.ts";
 import { checkPermissions, permissionsApp, requestPermission } from "./Permissions.ts";
 import { browseUrl } from "../shared/browse.ts";
-import { transcribe } from "./Dictation.ts";
+import { dictationState, keysPath, transcribe } from "./Dictation.ts";
 import { versionInfo, versionReport } from "./Version.ts";
 import { isProxyRequest, proxyConnect, proxyRequest } from "./Proxy.ts";
 import { Push } from "./Push.ts";
@@ -250,6 +250,12 @@ export async function serve({
   server.on("connect", proxyConnect);
 
   const wss = new WebSocketServer({ server, path: "/ws" });
+
+  // Whether there's a Groq key, so the microphone can say so before you talk.
+  const home = path.dirname(socketPath);
+  const checkDictation = () => workspaces.setDictation(dictationState(home));
+  checkDictation();
+  fs.watchFile(keysPath(home), { interval: 2000, persistent: false }, checkDictation);
 
   let broadcastPending = false;
   workspaces.on("change", () => {
@@ -511,7 +517,7 @@ export async function serve({
         case "transcribe": {
           const { requestId } = message;
           const audio = Buffer.from(message.audio, "base64");
-          void transcribe(path.dirname(socketPath), audio, message.mime).then((result) => send({ type: "transcribed", requestId, ...result }));
+          void transcribe(path.dirname(socketPath), audio, message.mime, { id: message.id, keep: message.keep }).then((result) => send({ type: "transcribed", requestId, ...result }));
           return;
         }
         case "sendFile": {
@@ -574,6 +580,7 @@ export async function serve({
       push.close();
       stopLanguageServers();
       clearInterval(devicePing);
+      fs.unwatchFile(keysPath(home), checkDictation);
       await persistence?.final();
       await workspaces.killAll();
       for (const socket of sockets) socket.terminate();

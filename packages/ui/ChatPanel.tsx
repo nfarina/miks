@@ -9,7 +9,7 @@ import { HotkeyView, StyledHotkeyView } from "crosswing/modals/popup/HotkeyView"
 import { usePopup } from "crosswing/modals/popup/usePopup";
 import { tooltip } from "crosswing/modals/popup";
 import { useDraggable } from "crosswing/components/draggable/useDraggable";
-import { ArrowUp, ChevronRight, ChevronUp, ClipboardPaste, Files, LoaderCircle, Mic, Paperclip, Search, Square, TextQuote, X } from "lucide-react";
+import { ArrowUp, ChevronRight, ChevronUp, ClipboardPaste, Download, Files, LoaderCircle, Mic, Paperclip, RotateCw, Search, Square, TextQuote, X } from "lucide-react";
 import { AGENT_NAMES, type ChatEntry, type OpenFile, type Tab, type TabPanel } from "miks/shared/protocol";
 import { DEFAULT_SETTINGS } from "miks/shared/settings";
 import {
@@ -33,8 +33,9 @@ import { BrowseView } from "./BrowseView";
 import { FilesView } from "./FilesView";
 import { SearchView } from "./SearchView";
 import { useCodeMenu } from "./codeMenu";
-import { daemon } from "./daemon";
+import { daemon, isRemote } from "./daemon";
 import { useDictation } from "./dictation";
+import type { KeptDictation } from "./dictationStore";
 import { onFind, useFind } from "./find";
 import { StyledWaveform, Waveform } from "./Waveform";
 import { Questions } from "./Questions";
@@ -1422,9 +1423,24 @@ function Conversation({ tab, visible, showing }: { tab: Tab; visible: boolean; s
     </PopupMenu>
   ));
   const dictation = useDictation({
+    tabKey: keyOf(tab),
     onText: insert,
     onError: (error) => showToast({ title: "Couldn't dictate", message: error, destructive: true }),
   });
+
+  // A kept dictation, on the daemon's Mac, for transcribing some other way.
+  async function saveDictation(kept: KeptDictation) {
+    const { saved, error } = await dictation.save(kept);
+    if (!saved) return showToast({ title: "Couldn't save the audio", message: error, destructive: true });
+    const finder = !DEVICE_SETTINGS && !isRemote();
+    showToast({
+      title: "Audio saved",
+      message: saved,
+      action: finder ? "Show in Finder" : "Copy path",
+      onActionClick: () => (finder ? daemon.send({ type: "showFolder", path: saved, reveal: true }) : window.miks?.copy(saved)),
+      dismissAfter: 8000,
+    });
+  }
 
   // Photos and files, typed as their paths on the tab's Mac, as a drop's.
   async function attach(files: File[]) {
@@ -1646,6 +1662,29 @@ function Conversation({ tab, visible, showing }: { tab: Tab; visible: boolean; s
         <ChevronUp size={18} />
       </button>
       {find.bar}
+      {dictation.kept.length > 0 && (
+        <div className="kept-dictations">
+          {dictation.kept.map((kept) => (
+            <div key={kept.id} className="kept-dictation">
+              <Mic size={14} />
+              <span className="label">
+                Unsent dictation
+                {kept.seconds !== undefined && ` · ${formatSeconds(kept.seconds)}`}
+                {kept.tabKey !== keyOf(tab) && " (from a closed tab)"}
+              </span>
+              <button type="button" disabled={dictation.state !== "idle"} onClick={() => void dictation.retry(kept)} {...tooltip("Transcribe it again", { delay: true })}>
+                <RotateCw size={14} />
+              </button>
+              <button type="button" onClick={() => void saveDictation(kept)} {...tooltip("Save the audio on the Mac", { delay: true })}>
+                <Download size={14} />
+              </button>
+              <button type="button" onClick={() => dictation.discard(kept)} {...tooltip("Throw it away", { delay: true })}>
+                <X size={14} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       <form
         className="composer"
         ref={composerRef}
@@ -1713,7 +1752,8 @@ function Conversation({ tab, visible, showing }: { tab: Tab; visible: boolean; s
           className="tool dictate"
           data-state={dictation.state}
           disabled={!session || dictation.state === "transcribing"}
-          {...tooltip(dictation.state === "recording" ? "Stop dictating" : "Dictate", { delay: true })}
+          data-unavailable={!!dictation.unavailable}
+          {...tooltip(dictation.state === "recording" ? "Stop dictating" : (dictation.unavailable ?? "Dictate"), { delay: true })}
           onClick={dictation.toggle}
         >
           {dictation.state === "transcribing" ? <LoaderCircle size={18} /> : dictation.state === "recording" ? <Square size={11} fill="currentColor" /> : <Mic size={19} />}
@@ -1755,6 +1795,12 @@ function Conversation({ tab, visible, showing }: { tab: Tab; visible: boolean; s
       </form>
     </>
   );
+}
+
+/** A dictation's length, as 0:42. */
+function formatSeconds(seconds: number): string {
+  const whole = Math.max(1, Math.round(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
 
 /** The scrollTop that puts `element` `margin` below the scroller's top. */
@@ -2304,6 +2350,58 @@ const StyledChatPanel = styled.div`
     }
   }
 
+  > .kept-dictations {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 6px 12px 0;
+
+    > .kept-dictation {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 4px 2px 12px;
+      border-radius: 14px;
+      border: 1px solid ${colors.separator()};
+      background: ${colors.textBackground()};
+      color: ${colors.textSecondary()};
+      font: ${fonts.display({ size: 12, line: "16px" })};
+
+      > .label {
+        flex-grow: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: ${colors.text()};
+      }
+
+      > button {
+        flex-shrink: 0;
+        width: 26px;
+        height: 26px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 13px;
+        border: none;
+        background: transparent;
+        color: ${colors.textSecondary()};
+        cursor: pointer;
+
+        &:hover:not(:disabled) {
+          color: ${colors.text()};
+        }
+
+        &:disabled {
+          opacity: 0.35;
+          cursor: default;
+        }
+      }
+    }
+  }
+
   > .composer {
     position: relative;
     flex-shrink: 0;
@@ -2372,6 +2470,10 @@ const StyledChatPanel = styled.div`
       &.attach {
         /* Sits against the field's own left padding. */
         margin-left: -6px;
+      }
+
+      &[data-unavailable="true"] {
+        opacity: 0.35;
       }
 
       &[data-state="recording"] {

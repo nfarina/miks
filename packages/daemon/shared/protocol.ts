@@ -8,7 +8,7 @@ import type { MachineSettings } from "./settings.ts";
  * Bumped when a message changes shape or appears, so a UI talking to another
  * Mac's daemon can tell it's a different Miks. Before 2 there was none.
  */
-export const PROTOCOL_VERSION = 25;
+export const PROTOCOL_VERSION = 26;
 
 /**
  * What a coding agent in a pane is up to, as reported by its hooks.
@@ -213,6 +213,8 @@ export type DaemonState = {
   machine?: MachineSettings;
   /** How "Stay awake, self-locked" is going, while it's chosen. Since protocol 17. */
   keeper?: KeeperState;
+  /** Whether its Mac can dictate (`transcribe`), and if not, why. Since protocol 26. */
+  dictation?: { error?: string };
 };
 
 /** What the keeper (daemon/keeper) says: whether it can hold the keyboard, whether the Mac's plugged in, and whether the screen's dark. */
@@ -439,9 +441,12 @@ export type ClientMessage =
   /**
    * Speech to text for the chat panel's microphone, base64 audio of `mime`,
    * by Groq from the daemon's Mac, which keeps the key. Answered by
-   * `transcribed`. Since protocol 11.
+   * `transcribed`. Since protocol 11. With an `id` (since protocol 26), the
+   * daemon saves the audio as `dictations/<id>.<extension>` in its home
+   * first and keeps it unless it becomes words, saying where (`saved`); with
+   * `keep` too, it only saves it.
    */
-  | { type: "transcribe"; requestId: string; audio: string; mime: string }
+  | { type: "transcribe"; requestId: string; audio: string; mime: string; id?: string; keep?: boolean }
   /**
    * A file from a device without the Mac's files (the iOS app's attachments),
    * base64, into a folder of its own in the daemon's tmpdir under its own
@@ -519,7 +524,7 @@ export type DaemonMessage =
   /** A `version`'s answer. */
   | { type: "version"; requestId: string; info: VersionInfo }
   /** A `transcribe`'s words, or why there are none. */
-  | { type: "transcribed"; requestId: string; text?: string; error?: string }
+  | { type: "transcribed"; requestId: string; text?: string; error?: string; saved?: string }
   /** Where a `sendFile`'s file is now, or why it isn't. */
   | { type: "fileSent"; requestId: string; path?: string; error?: string }
   /** A tab's draft, as another window has it now (and each one's, after `hello`). */

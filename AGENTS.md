@@ -506,7 +506,18 @@ resizes); keep it passing.
   or Safari hands over nothing) and the daemon has Groq transcribe it
   (`server/Dictation.ts`, `whisper-large-v3-turbo`), with the key as
   `groq` in `keys.json` in Miks's home, never in a page: the iOS app's
-  bundle is public. The iOS app needs the microphone and camera usage
+  bundle is public. No audio is lost before it's words: each 1s chunk goes
+  into IndexedDB (`ui/dictationStore.ts`) as it's recorded, and is forgotten
+  only once the text is in the composer; one a reload, an update or a
+  failure left shows above the composer (Retry, Save audio, discard). The
+  daemon saves what it's sent in `dictations/` in its home before asking
+  Groq and keeps it if that fails (30 days), saying where; `keep` only saves.
+  `state.dictation` says if there's no key (watching `keys.json`), so the
+  microphone says so before you talk. While dictating, the iOS app holds off
+  reloading for a new bundle (the shell's `delayUpdates`), and a touch
+  device going to the background stops (and sends) the recording, since iOS
+  takes the microphone. One upload per dictation, no splitting yet: Groq
+  gets 2 minutes, the window 3. The iOS app needs the microphone and camera usage
   strings (the picker offers Take Photo). While it records, a waveform
   (`ui/Waveform.tsx`) covers the text, which stays (invisible) and keeps
   the focus, so the on-screen keyboard stays up. Headless Chrome tests it

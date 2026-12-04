@@ -161,6 +161,8 @@ export class Workspaces extends EventEmitter<{
   private gateway: GatewayState | undefined;
   /** How "Stay awake, self-locked" is going (daemon/keeper), while it's chosen. */
   private keeper: KeeperState | undefined;
+  /** Whether this Mac can dictate (a Groq key), and if not, why. */
+  private dictation: { error?: string } | undefined;
   private machine: MachineSettings;
   /** What each tab's Claude session has running in the background. */
   private readonly backgrounds = new Map<string, BackgroundTasks>();
@@ -256,6 +258,7 @@ export class Workspaces extends EventEmitter<{
       gateway: this.gateway,
       keeper: this.keeper,
       machine: this.machine,
+      dictation: this.dictation,
       workspaces: this.workspaces.map((workspace) => ({
         id: workspace.id,
         title: workspace.title,
@@ -786,6 +789,12 @@ export class Workspaces extends EventEmitter<{
 
   setKeeper(keeper: KeeperState | undefined) {
     this.keeper = keeper;
+    this.emit("change");
+  }
+
+  setDictation(dictation: { error?: string }) {
+    if (this.dictation?.error === dictation.error && this.dictation) return;
+    this.dictation = dictation;
     this.emit("change");
   }
 

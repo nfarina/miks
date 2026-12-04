@@ -51,3 +51,24 @@ test("dictation without a Groq key says where one goes", async () => {
   const answer = await ask({ type: "transcribe", requestId: "2", audio: "", mime: "audio/mp4" }, "transcribed");
   expect(answer).toMatchObject({ requestId: "2", error: expect.stringContaining(path.join(home, "keys.json")) });
 });
+
+test("dictation that fails keeps its audio, and says where", async () => {
+  const audio = Buffer.from("some speech").toString("base64");
+  const answer = await ask({ type: "transcribe", requestId: "3", audio, mime: "audio/webm;codecs=opus", id: "abc-123" }, "transcribed");
+  const saved = path.join(home, "dictations", "abc-123.webm");
+  expect(answer).toMatchObject({ requestId: "3", saved, error: expect.stringContaining(saved) });
+  expect(fs.readFileSync(saved, "utf8")).toBe("some speech");
+});
+
+test("dictation kept only to be saved never asks Groq", async () => {
+  fs.writeFileSync(path.join(home, "keys.json"), JSON.stringify({ groq: "not a real key" }));
+  const audio = Buffer.from("more speech").toString("base64");
+  const answer = await ask({ type: "transcribe", requestId: "4", audio, mime: "audio/mp4", id: "../x", keep: true }, "transcribed");
+  expect(answer).toEqual({ type: "transcribed", requestId: "4", saved: path.join(home, "dictations", "x.mp4") });
+});
+
+test("the state says whether this Mac can dictate", async () => {
+  expect(daemon.workspaces.getState().dictation).toEqual({ error: expect.stringContaining("keys.json") });
+  fs.writeFileSync(path.join(home, "keys.json"), JSON.stringify({ groq: "a key" }));
+  await expect.poll(() => daemon.workspaces.getState().dictation, { timeout: 6000 }).toEqual({});
+});
