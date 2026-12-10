@@ -8,7 +8,7 @@ import { usePopup } from "crosswing/modals/popup/usePopup";
 import { ChevronDown, Info, Laptop, PanelLeft, Plus, RotateCw, Settings, Trash2 } from "lucide-react";
 import { describeRunning } from "miks/shared/background";
 import { Workspace } from "miks/shared/protocol";
-import { Fragment, HTMLAttributes, KeyboardEvent, use, useState } from "react";
+import { Fragment, HTMLAttributes, KeyboardEvent, use, useEffect, useRef, useState } from "react";
 import { styled } from "styled-components";
 import { coarsePointer } from "crosswing/host/pointer";
 import { padSafeArea, provideSafeArea, safeArea, safeAreaTopBar } from "crosswing/safearea";
@@ -367,6 +367,19 @@ function WorkspaceRow({
   // Over the terminals (a phone held upright), the sidebar goes once you've
   // picked one, to show it.
   const { panelMode, setPanelVisible } = use(PanelLayoutContext);
+  const ref = useRef<HTMLDivElement>(null);
+
+  // Selected (⌘1–9, ⌃Tab, …), the row scrolls into the list's view. Only the
+  // list: scrollIntoView would also scroll the PanelLayout it's in sideways.
+  useEffect(() => {
+    const row = ref.current;
+    const list = row?.parentElement;
+    if (!selected || !row || !list) return;
+    const rowRect = row.getBoundingClientRect();
+    const listRect = list.getBoundingClientRect();
+    if (rowRect.top < listRect.top) list.scrollBy({ top: rowRect.top - listRect.top, behavior: "smooth" });
+    else if (rowRect.bottom > listRect.bottom) list.scrollBy({ top: rowRect.bottom - listRect.bottom, behavior: "smooth" });
+  }, [selected]);
 
   function onRenameKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === "Enter") {
@@ -379,6 +392,7 @@ function WorkspaceRow({
 
   return (
     <StyledWorkspaceRow
+      ref={ref}
       data-draggable-id={workspace.id}
       data-draggable-group={DRAG_GROUP}
       data-selected={selected}
