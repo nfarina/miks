@@ -321,11 +321,17 @@ export function markdownCSS(): string {
     code:not(pre > code) {
       padding: 1px 4px;
       border-radius: 4px;
-      background: ${colors.textBackground()};
+      /* In light mode, a shade of whatever page it's on: white stood out
+         from the chat's gray, and vanished on a markdown file's white. */
+      background: ${colors.black({ alpha: 0.05 })};
       overflow-wrap: anywhere;
       font: ${fonts.displayMono({ size: 12.5, line: "18px" })};
       /* So code stands out from the prose around it. */
       ${accentColor()}
+
+      @media (prefers-color-scheme: dark) {
+        background: ${colors.textBackground()};
+      }
     }
 
     table {
