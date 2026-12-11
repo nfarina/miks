@@ -322,7 +322,6 @@ export function markdownCSS(): string {
       padding: 1px 4px;
       border-radius: 4px;
       background: ${colors.textBackground()};
-      border: 1px solid ${colors.separator()};
       overflow-wrap: anywhere;
       font: ${fonts.displayMono({ size: 12.5, line: "18px" })};
       /* So code stands out from the prose around it. */

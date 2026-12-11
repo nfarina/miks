@@ -2214,7 +2214,7 @@ const StyledChatPanel = styled.div`
         cursor: pointer;
 
         &:hover {
-          border-color: ${colors.textSecondary({ alpha: 0.5 })};
+          background: ${colors.textSecondary({ alpha: 0.15 })};
         }
       }
     }
