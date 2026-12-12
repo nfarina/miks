@@ -41,6 +41,7 @@ import { StyledWaveform, Waveform } from "./Waveform";
 import { Questions } from "./Questions";
 import { closeFile, FileView } from "./FileView";
 import { accentColor, addCopyButtons, copyCode, markdownCSS, renderMarkdown } from "./markdown";
+import { chatImagesCSS, showChatImages, useImageViewer } from "./chatImages";
 import { type Notice, Pill } from "./Pill";
 import { autoFocus, DEVICE_SETTINGS, useSettings } from "./settings";
 import { windowInUse } from "./inUse";
@@ -1605,7 +1606,7 @@ function Conversation({ tab, visible, showing }: { tab: Tab; visible: boolean; s
               <ToolCalls key={item.entries[0].id} entries={item.entries} />
             ) : item.kind === "prompt" ? (
               <div key={item.entry.id} className="prompt">
-                <Bubble text={item.entry.text} />
+                <Bubble text={item.entry.text} tabId={tab.id} />
               </div>
             ) : item.final ? (
               <Fragment key={item.entry.id}>
@@ -1618,15 +1619,15 @@ function Conversation({ tab, visible, showing }: { tab: Tab; visible: boolean; s
                     </span>
                   )}
                 </div>
-                <Reply text={item.entry.text} />
+                <Reply text={item.entry.text} tabId={tab.id} />
               </Fragment>
             ) : (
-              <Reply key={item.entry.id} text={item.entry.text} />
+              <Reply key={item.entry.id} text={item.entry.text} tabId={tab.id} />
             ),
           )}
           {pending.map((sent) => (
             <div key={sent.id} className="prompt" data-pending>
-              <Bubble text={sent.text} />
+              <Bubble text={sent.text} tabId={tab.id} />
             </div>
           ))}
           {session && status === "working" && <div className="working">Working…</div>}
@@ -1820,10 +1821,16 @@ function replyStart(conversation: HTMLElement): HTMLElement | null {
 }
 
 /** One of your messages, in markdown too, its line breaks as you typed them. A long one (a paste) shows its start, until you ask for more. */
-function Bubble({ text }: { text: string }) {
+function Bubble({ text, tabId }: { text: string; tabId: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [long, setLong] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const html = renderMarkdown(text, { breaks: true });
+  const viewImage = useImageViewer();
+
+  useLayoutEffect(() => {
+    if (ref.current) showChatImages(ref.current, tabId);
+  }, [html]);
 
   // Measured as laid out, and again as the panel's width changes.
   useLayoutEffect(() => {
@@ -1838,7 +1845,7 @@ function Bubble({ text }: { text: string }) {
 
   return (
     <div className="bubble" data-clamped={long && !expanded}>
-      <div ref={ref} className="text" dangerouslySetInnerHTML={{ __html: renderMarkdown(text, { breaks: true }) }} />
+      <div ref={ref} className="text" onClick={viewImage} dangerouslySetInnerHTML={{ __html: html }} />
       {long && (
         <button type="button" className="more" onClick={() => setExpanded(!expanded)}>
           {expanded ? "Show less" : "Show more"}
@@ -1852,16 +1859,19 @@ function Bubble({ text }: { text: string }) {
 const BUBBLE_CLAMPED = 210;
 const BUBBLE_LONG = 320;
 
-function Reply({ text }: { text: string }) {
+function Reply({ text, tabId }: { text: string; tabId: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const html = renderMarkdown(text);
+  const viewImage = useImageViewer();
 
-  // A copy button on each block of code.
+  // A copy button on each block of code, and its images.
   useLayoutEffect(() => {
-    addCopyButtons(ref.current?.querySelectorAll<HTMLPreElement>(":scope > pre") ?? []);
+    if (!ref.current) return;
+    addCopyButtons(ref.current.querySelectorAll<HTMLPreElement>(":scope > pre"));
+    showChatImages(ref.current, tabId);
   }, [html]);
 
-  return <div className="reply" ref={ref} dangerouslySetInnerHTML={{ __html: html }} />;
+  return <div className="reply" ref={ref} onClick={viewImage} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 /** A run of tool calls: one line, which opens to a line each, which open to their details. */
@@ -2096,6 +2106,14 @@ const StyledChatPanel = styled.div`
           background: ${colors.white({ alpha: 0.35 })};
         }
 
+        > .text {
+          ${chatImagesCSS()}
+
+          .image-standin {
+            color: ${colors.white({ alpha: 0.85 })};
+            border-color: ${colors.white({ alpha: 0.5 })};
+          }
+        }
         > .text > *:first-child {
           margin-top: 0;
         }
@@ -2208,6 +2226,7 @@ const StyledChatPanel = styled.div`
       user-select: text;
 
       ${markdownCSS()}
+      ${chatImagesCSS()}
 
       /* Code in a message opens a menu (codeMenu.tsx); a link's is the link. */
       code:not(pre > code, a code) {

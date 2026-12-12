@@ -70,9 +70,23 @@ const marked = new Marked(
 // `data:` or `file:` ones.
 const CHAT_URI = /^(?!(?:javascript|vbscript|data|file):)(?:[a-z][a-z0-9+.-]*:|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i;
 
-/** Markdown as safe HTML. With `breaks`, each newline is one, as typed (your own messages). */
+/**
+ * Markdown as safe HTML. With `breaks`, each newline is one, as typed (your
+ * own messages). Images have their address as `data-src`, so nothing loads
+ * from the window's own origin, nor the web: `showChatImages` shows them.
+ */
 export function renderMarkdown(text: string, { breaks = false }: { breaks?: boolean } = {}): string {
-  return DOMPurify.sanitize(marked.parse(text, { async: false, breaks }), { ALLOWED_URI_REGEXP: CHAT_URI });
+  const html = DOMPurify.sanitize(marked.parse(text, { async: false, breaks }), { ALLOWED_URI_REGEXP: CHAT_URI });
+  if (!html.includes("<img")) return html;
+  // A template's content is inert: its images don't load.
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  for (const image of template.content.querySelectorAll("img")) {
+    image.dataset.src = image.getAttribute("src") ?? "";
+    image.removeAttribute("src");
+    image.removeAttribute("srcset");
+  }
+  return template.innerHTML;
 }
 
 // A markdown file, as the file panel shows it: its headings have GitHub's
