@@ -789,6 +789,28 @@ function sendFile(file: string, apiPath: string, socketFile: string): Promise<st
   });
 }
 
+/**
+ * A file a chat linked to, opened in its own app, only for a window on this
+ * Mac (a remote's paths are another Mac's). Never one that runs something:
+ * an agent writes the link, and could be talked into writing it to a script
+ * it made. So no apps or installers, nothing executable (a script with no
+ * extension opens in Terminal and runs), and no files that open an address.
+ */
+ipcMain.on("miks:openPath", async (event, file: string) => {
+  if (windowRemotes.get(event.sender) || typeof file !== "string" || !path.isAbsolute(file)) return;
+  try {
+    const real = await fs.promises.realpath(file);
+    const stat = await fs.promises.stat(real);
+    if (!stat.isFile() || stat.mode & 0o111 || NEVER_OPEN.test(real)) return;
+    await shell.openPath(real);
+  } catch {
+    // Gone since it was found.
+  }
+});
+
+const NEVER_OPEN =
+  /\.(app|command|tool|terminal|workflow|action|pkg|mpkg|jar|prefpane|kext|mobileconfig|saver|osax|qlgenerator|webloc|inetloc|fileloc|url|shortcut)$/i;
+
 ipcMain.on("miks:copy", (_event, text: string) => {
   if (typeof text === "string") clipboard.writeText(text);
 });

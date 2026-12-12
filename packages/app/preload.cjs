@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld("miks", {
   tailnetMacs: () => ipcRenderer.invoke("miks:tailnetMacs"),
   /** A native confirmation on this window; resolves true for its button. */
   confirm: (options) => ipcRenderer.invoke("miks:confirm", options),
+  /** Opens a file on this Mac in its own app, as a double click in Finder would (a link in a chat). */
+  openPath: (path) => ipcRenderer.send("miks:openPath", path),
   /** Puts text on this Mac's clipboard (a program asked, by OSC 52). */
   copy: (text) => ipcRenderer.send("miks:copy", text),
   /** Brings this window forward (a notification was clicked). */

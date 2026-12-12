@@ -28,6 +28,8 @@ export type MiksBridge = {
     onState(listener: (state: PageState) => void): Unsubscribe;
   };
   chooseBrowser(): Promise<string | null>;
+  /** Opens a file on this Mac in its own app; only a window on this Mac, and missing from an older preload. */
+  openPath?(path: string): void;
   getSettings(): Settings;
   setSettings(changes: Partial<Settings>): void;
   onSettings(listener: (settings: Settings) => void): Unsubscribe;
