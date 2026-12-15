@@ -8,5 +8,8 @@
   "main": "worker.js",
   "compatibility_date": "2026-10-01",
   "vars": { "APNS_KEY_ID": "B2ZPFV7BH3", "APNS_TEAM_ID": "RCRD96UZHN" },
+  // One instance signs the APNs provider token for all (worker.js, Tokens).
+  "durable_objects": { "bindings": [{ "name": "TOKENS", "class_name": "Tokens" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Tokens"] }],
   "routes": [{ "pattern": "miks-push.nfarina.com", "custom_domain": true }]
 }

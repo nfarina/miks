@@ -20,6 +20,8 @@ const HOSTS = { production: "api.push.apple.com", development: "api.sandbox.push
 /** APNs takes a provider token for up to an hour, and refuses new ones more often than every 20 minutes. */
 const TOKEN_LIFETIME = 40 * 60 * 1000;
 
+import { DurableObject } from "cloudflare:workers";
+
 export default {
   async fetch(request, env) {
     if (request.method !== "POST") return json({ error: "POST only." }, 405);
@@ -41,13 +43,22 @@ export default {
       const push = Array.isArray(body.clear) ? clearPush(body.clear) : body.alert ? alertPush(body.alert) : null;
       if (!push) return json({ error: "An alert or threads to clear, please." }, 400);
 
-      const response = await fetch(`https://${HOSTS[device.environment]}/3/device/${device.token}`, {
-        method: "POST",
-        headers: { authorization: `bearer ${await providerToken(env)}`, "apns-topic": TOPIC, ...push.headers },
-        body: JSON.stringify(push.payload),
-      });
+      const send = async (token) => {
+        const response = await fetch(`https://${HOSTS[device.environment]}/3/device/${device.token}`, {
+          method: "POST",
+          headers: { authorization: `bearer ${token}`, "apns-topic": TOPIC, ...push.headers },
+          body: JSON.stringify(push.payload),
+        });
+        return { response, reason: response.ok ? undefined : (await response.json().catch(() => null))?.reason };
+      };
+      let token = await providerToken(env);
+      let { response, reason } = await send(token);
+      // Another instance's token may have replaced the one this one kept.
+      if (PROVIDER_TOKEN_REASONS.has(reason)) {
+        token = await providerToken(env, token);
+        ({ response, reason } = await send(token));
+      }
       if (response.ok) return json({ ok: true });
-      const reason = (await response.json().catch(() => null))?.reason;
       if (response.status === 410 || reason === "BadDeviceToken" || reason === "Unregistered")
         return json({ gone: true });
       return json({ error: reason ?? `APNs answered ${response.status}.` }, 502);
@@ -85,11 +96,47 @@ function clearPush(threads) {
   };
 }
 
+/** What APNs says of a provider token it won't take. */
+const PROVIDER_TOKEN_REASONS = new Set(["TooManyProviderTokenUpdates", "ExpiredProviderToken", "InvalidProviderToken"]);
+
+/** This instance's copy of the shared token, so most pushes needn't ask for it. */
 let cachedToken = null;
 
-/** The JWT APNs wants, signed with the key (ES256), reused while it's fresh. */
-async function providerToken(env) {
-  if (cachedToken && Date.now() - cachedToken.at < TOKEN_LIFETIME) return cachedToken.token;
+/**
+ * The JWT APNs wants, the same for every instance of the relay: APNs refuses
+ * a new one more often than every 20 minutes (`TooManyProviderTokenUpdates`),
+ * and each instance (there are many, at every Cloudflare location) signing
+ * its own ran into that. So one Durable Object signs and keeps it. Given the
+ * one APNs refused, a newer one.
+ */
+async function providerToken(env, refused) {
+  if (!refused && cachedToken && Date.now() - cachedToken.at < TOKEN_LIFETIME) return cachedToken.token;
+  cachedToken = await env.TOKENS.getByName("apns").token(refused);
+  return cachedToken.token;
+}
+
+/** Signs the provider token and keeps it, for every instance (providerToken). */
+export class Tokens extends DurableObject {
+  async token(refused) {
+    const now = Date.now();
+    let kept = this.kept ?? (await this.ctx.storage.get("token"));
+    const age = kept ? now - kept.at : Infinity;
+    // Refused: a newer one, if APNs would take one yet; else this one, which
+    // it may have refused only because another came between.
+    const stale = age >= TOKEN_LIFETIME || (refused && refused === kept?.token && age >= MIN_TOKEN_AGE);
+    if (stale) {
+      kept = { token: await signToken(this.env), at: now };
+      await this.ctx.storage.put("token", kept);
+    }
+    this.kept = kept;
+    return kept;
+  }
+}
+
+/** The shortest a token's kept before another may be signed. */
+const MIN_TOKEN_AGE = 21 * 60 * 1000;
+
+async function signToken(env) {
   const der = Uint8Array.from(atob(env.APNS_KEY.replace(/-----[^-]+-----|\s/g, "")), (c) => c.charCodeAt(0));
   const key = await crypto.subtle.importKey("pkcs8", der, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
   const unsigned = `${base64url({ alg: "ES256", kid: env.APNS_KEY_ID })}.${base64url({ iss: env.APNS_TEAM_ID, iat: Math.floor(Date.now() / 1000) })}`;
@@ -98,8 +145,7 @@ async function providerToken(env) {
     key,
     new TextEncoder().encode(unsigned),
   );
-  cachedToken = { token: `${unsigned}.${base64url(new Uint8Array(signature))}`, at: Date.now() };
-  return cachedToken.token;
+  return `${unsigned}.${base64url(new Uint8Array(signature))}`;
 }
 
 async function idKey(env) {
