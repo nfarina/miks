@@ -64,6 +64,8 @@ const INHERITED_ENV_BLOCKLIST = [
 export class Pane extends EventEmitter<{
   /** The new title, then the one it replaced. */
   title: [string, string];
+  /** An agent's own report of what it's doing (OSC 7501), its fields by name. */
+  agentState: [Record<string, string>];
   exit: [number];
 }> {
   readonly id: string;
@@ -156,6 +158,19 @@ export class Pane extends EventEmitter<{
     this.terminal.parser.registerCsiHandler({ prefix: "?", final: "n" }, (params) => {
       if (params[0] !== 996) return false;
       this.reportColorScheme();
+      return true;
+    });
+
+    // Codex (0.177) says what it's doing as `OSC 7501 ; state=working:app=codex`,
+    // `state=blocked:app=codex:kind=permission` while it waits on you, and
+    // `state=clear:id=…` once that's settled.
+    this.terminal.parser.registerOscHandler(7501, (data) => {
+      const fields: Record<string, string> = {};
+      for (const field of data.split(":")) {
+        const at = field.indexOf("=");
+        if (at > 0) fields[field.slice(0, at)] = field.slice(at + 1);
+      }
+      if (fields.state) this.emit("agentState", fields);
       return true;
     });
 

@@ -1204,6 +1204,32 @@ test("Codex: its hooks set the tab's agent, a restore resumes it with Codex, and
   codexTitle("⠙ Fixing | repo");
   await waitFor(() => agent()?.status === "working");
 
+  // A question it carries on working past (request_user_input_async): the
+  // title blinks "Action Required" all the while, and only its start counts.
+  codexTitle("[ ! ] Action Required | Fixing | repo");
+  await waitFor(() => agent()?.status === "waiting");
+  await postHook(tab, { hook_event_name: "PostToolUse", session_id: session }, route);
+  expect(agent()?.status).toBe("working");
+  codexTitle("[ . ] Action Required | Fixing | repo");
+  codexTitle("[ ! ] Action Required | Fixing | repo");
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(agent()?.status).toBe("working");
+
+  // A Codex that reports its state (OSC 7501) is waiting only when blocked.
+  const report = (fields: string) => (pane as any).terminal.write(`\x1b]7501;${fields}\x1b\\`);
+  codexTitle("⠹ Fixing | repo");
+  report("state=working:app=codex");
+  codexTitle("[ ! ] Action Required | Fixing | repo");
+  codexTitle("[ . ] Action Required | Fixing | repo");
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(agent()?.status).toBe("working");
+  report("state=blocked:app=codex:kind=permission");
+  await waitFor(() => agent()?.status === "waiting");
+  await postHook(tab, { hook_event_name: "PermissionRequest", session_id: session, tool_input: { description: "May I?" } }, route);
+  expect(agent()?.message).toBe("May I?");
+  report("state=working:app=codex");
+  await waitFor(() => agent()?.status === "working");
+
   await first.close();
   const saved = JSON.parse(fs.readFileSync(statePath, "utf8"));
   expect(saved.workspaces[0].tabs.map((each: any) => each.session?.agent).filter(Boolean)).toEqual(["codex"]);

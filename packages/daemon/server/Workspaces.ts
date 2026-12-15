@@ -184,6 +184,12 @@ export class Workspaces extends EventEmitter<{
    */
   private readonly codexTitled = new Set<string>();
   /**
+   * Tabs whose Codex reports its state (OSC 7501), which alone then says
+   * when it's waiting on you: its title says "Action Required" for a
+   * question it carries on working past, too.
+   */
+  private readonly codexReporting = new Set<string>();
+  /**
    * The conversation in each tab someone's watching (the chat panel), read
    * from its agent session's transcript while there's one.
    */
@@ -402,6 +408,9 @@ export class Workspaces extends EventEmitter<{
     pane.on("title", (title, previous) => {
       this.applyTitle(id, title, previous);
       this.emit("change");
+    });
+    pane.on("agentState", (fields) => {
+      if (this.applyAgentState(id, fields)) this.emit("change");
     });
     pane.on("exit", () => this.removeTab(id));
 
@@ -717,7 +726,13 @@ export class Workspaces extends EventEmitter<{
         // An auto-reviewer can take longer than the timer (a guardian
         // subagent's review took 3.6s live), and its title never says it's
         // asking you meanwhile, so with a title to go by, only that counts.
-        if (this.codexTitled.has(tabId)) {
+        if (this.codexTitled.has(tabId) || this.codexReporting.has(tabId)) {
+          // Its report can come before the hook.
+          const agent = this.agents.get(tabId);
+          if (agent?.status === "waiting" && !agent.message && message) {
+            this.agents.set(tabId, { ...agent, message });
+            break;
+          }
           this.pendingWaiting.set(tabId, { message });
           return;
         }
@@ -847,6 +862,7 @@ export class Workspaces extends EventEmitter<{
     this.sessions.delete(tabId);
     this.codexLookups.delete(tabId);
     this.codexTitled.delete(tabId);
+    this.codexReporting.delete(tabId);
     this.restoredSessions.delete(tabId);
     this.updateChat(tabId);
   }
@@ -933,14 +949,19 @@ export class Workspaces extends EventEmitter<{
   private applyTitle(tabId: string, title: string, previous: string) {
     const agent = this.agents.get(tabId);
     if (agent?.kind === "codex" && WORKING_TITLE.test(title)) this.codexTitled.add(tabId);
-    if (agent?.kind === "codex" && CODEX_ASKING_TITLE.test(title)) {
-      if (agent.status === "waiting") return;
+    // A Codex that reports its state says when it's waiting (applyAgentState).
+    const asking = agent?.kind === "codex" && !this.codexReporting.has(tabId);
+    if (asking && CODEX_ASKING_TITLE.test(title)) {
+      // Only its start counts, not each blink ([ ! ] to [ . ]): a question
+      // Codex works on past has hooks setting it `working` meanwhile, and
+      // each blink after one was another `waiting`, and another push.
+      if (agent.status === "waiting" || CODEX_ASKING_TITLE.test(previous)) return;
       const message = this.pendingWaiting.get(tabId)?.message;
       this.cancelWaiting(tabId);
       this.agents.set(tabId, { ...agent, status: "waiting", message, since: Date.now() });
       return;
     }
-    if (agent?.kind === "codex" && agent.status === "waiting" && CODEX_ASKING_TITLE.test(previous)) {
+    if (asking && agent.status === "waiting" && CODEX_ASKING_TITLE.test(previous)) {
       // Answered: it carries on, or (Esc) that's the end of the turn.
       const status = WORKING_TITLE.test(title) ? "working" : "idle";
       this.agents.set(tabId, { ...agent, status, message: undefined, since: Date.now() });
@@ -948,9 +969,37 @@ export class Workspaces extends EventEmitter<{
     }
     if (agent?.status !== "working" || !WORKING_TITLE.test(previous)) return;
     if (agent.kind === "claude" ? !CLAUDE_IDLE_TITLE.test(title) : WORKING_TITLE.test(title)) return;
+    // Asking, not stopped: a question it may carry on past.
+    if (agent.kind === "codex" && CODEX_ASKING_TITLE.test(title)) return;
 
     this.cancelWaiting(tabId);
     this.agents.set(tabId, { ...agent, status: "idle", message: undefined, since: Date.now() });
+  }
+
+  /**
+   * Codex's own report of its state (OSC 7501, since 0.177): `blocked` is
+   * waiting on you (an approval; verified live), anything else isn't. A
+   * question it asks with `request_user_input_async` and carries on past
+   * never blocks, though its title says "Action Required" until the turn
+   * ends (verified live): that blinking title, with each tool's hook
+   * meanwhile, was `waiting` again every second, and a push each time.
+   */
+  private applyAgentState(tabId: string, fields: Record<string, string>): boolean {
+    const agent = this.agents.get(tabId);
+    if (agent?.kind !== "codex" || (fields.app && fields.app !== "codex")) return false;
+    this.codexReporting.add(tabId);
+    if (fields.state === "blocked") {
+      if (agent.status === "waiting") return false;
+      const message = this.pendingWaiting.get(tabId)?.message;
+      this.cancelWaiting(tabId);
+      this.agents.set(tabId, { ...agent, status: "waiting", message, since: Date.now() });
+      return true;
+    }
+    if (agent.status !== "waiting") return false;
+    // Answered: it carries on, or (Esc) that's the end of the turn.
+    const status = fields.state === "working" ? "working" : "idle";
+    this.agents.set(tabId, { ...agent, status, message: undefined, since: Date.now() });
+    return true;
   }
 
   /**
@@ -1435,6 +1484,7 @@ export class Workspaces extends EventEmitter<{
     this.sessions.delete(tabId);
     this.codexLookups.delete(tabId);
     this.codexTitled.delete(tabId);
+    this.codexReporting.delete(tabId);
     this.restoredSessions.delete(tabId);
     this.chats.get(tabId)?.transcript?.close();
     this.chats.delete(tabId);
