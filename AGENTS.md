@@ -824,7 +824,14 @@ settles too, with nobody asked, so `waiting` comes from the title (`[ . ]` and
 only for a tab whose title has never spun (configured away): a
 `guardian_subagent` reviewer can take longer, and its title keeps spinning
 meanwhile, with no `[ ! ]`; no hook for Esc, and the braille spinner stopping
-ends the turn, as with Claude Code. Testing: `CODEX_HOME` is stripped from panes
+ends the turn, as with Claude Code. Codex 0.177 also reports its state as
+`OSC 7501` (`state=working:app=codex`, `state=blocked:…:kind=permission`
+while an approval waits, `done`, `idle`); a tab that's sent one goes by that
+alone for `waiting` (`applyAgentState`), since `request_user_input_async`, a
+question it carries on working past, never blocks but has the title blink
+"Action Required" until the turn ends, and with each tool's `PostToolUse`
+between blinks that was `waiting` again every second, and a push each time.
+For an older Codex only the title's start of asking counts. Testing: `CODEX_HOME` is stripped from panes
 (`/^CODEX_/`) only as the daemon's, so it can be typed in one, and a folder's
 first run stops at "Trust this folder?", whose Quit is what typed text picks.
 Transcripts are `server/Transcript.ts` (the follower) with a format:
