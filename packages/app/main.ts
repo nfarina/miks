@@ -886,6 +886,8 @@ ipcMain.on("miks:setSettings", (_event, changes: Partial<Settings>) => {
   if ("antigravityHooks" in changes) updateAntigravityHooks();
   if ("grokHooks" in changes) updateGrokHooks();
   if ("remotes" in changes) remotesChanged(previous);
+  // The menu has Quit Miks and stop daemon… only while Quit leaves it running.
+  if ("keepDaemonRunning" in changes) buildMenu();
 });
 
 /**
@@ -1063,6 +1065,14 @@ function buildMenu() {
         { role: "unhide" },
         { type: "separator" },
         { role: "quit" },
+        {
+          // With "Keep terminals running" on, Quit leaves this Mac's daemon
+          // running; this is the quit that doesn't (before a macOS update,
+          // say): every tab comes back next launch, as after a restart.
+          label: "Quit Miks and stop daemon…",
+          visible: settings.keepDaemonRunning,
+          click: (_item, window) => quitAndStopDaemon(window as BrowserWindow | undefined),
+        },
       ],
     },
     {
@@ -1269,13 +1279,61 @@ async function stopDaemonForQuit(): Promise<boolean> {
     if (response !== 0) return false;
   }
 
-  // Let go of it first, so no window reconnects (and restarts it) as it goes.
-  for (const [contents, socket] of localLinks) {
+  stopDaemon(ping.pid);
+  return true;
+}
+
+/** Stops this Mac's daemon, letting go of it first, so no window reconnects (and restarts it) as it goes. */
+function stopDaemon(pid: number) {
+  for (const [contents, socket] of links) {
+    if (windowRemotes.get(contents)) continue;
     socket.close();
     links.delete(contents);
   }
-  process.kill(ping.pid, "SIGTERM");
-  return true;
+  process.kill(pid, "SIGTERM");
+}
+
+/**
+ * Quits and stops this Mac's daemon, whatever "Keep terminals running" says.
+ * It always asks (the menu's "…"), as Restart daemon… does, naming what the
+ * next launch won't bring back, and waits for the daemon to have saved its
+ * layout and gone before quitting.
+ */
+async function quitAndStopDaemon(window: BrowserWindow | undefined) {
+  const ping = await daemonGet("/api/ping");
+  if (!ping?.pid) {
+    quitChecked = true;
+    return app.quit();
+  }
+  const lost = await runningPrograms(socketPath(), { restored: true });
+  const shown = lost.slice(0, 8);
+  const more = lost.length - shown.length;
+  // Windows on other Macs, other devices, or the dev build beside Miks.app.
+  const localLinks = [...links].filter(([contents]) => !windowRemotes.get(contents));
+  const others = Math.max(0, (ping.clients ?? 0) - localLinks.length);
+  const { response } = await show(window, {
+    type: lost.length > 0 ? "warning" : "question",
+    message: "Quit Miks and stop the daemon?",
+    detail:
+      (lost.length > 0
+        ? "Every tab comes back next time, but stopping the daemon stops what's running in these:\n\n" +
+          shown.join("\n") +
+          (more ? `\nand ${more} more` : "")
+        : "Every tab comes back next time, with its history and Claude session.") +
+      (others > 0 ? `\n\n${others === 1 ? "Another window is" : `${others} other windows are`} on this daemon too.` : ""),
+    buttons: ["Quit", "Cancel"],
+    defaultId: lost.length > 0 ? 1 : 0,
+    cancelId: 1,
+  });
+  if (response !== 0) return;
+
+  stopDaemon(ping.pid);
+  // It saves the layout as it stops: wait for it to let go of the socket.
+  for (let i = 0; i < 50 && (await daemonGet("/api/ping")); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  quitChecked = true;
+  app.quit();
 }
 
 /** "claude in sage", one per program in front of a shell. */
