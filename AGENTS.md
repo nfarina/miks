@@ -3,6 +3,8 @@ sessions at once. Workspaces in a sidebar, tabs in each, and each workspace's
 agent status (working, needs you, done) at a glance. Nothing else, on purpose:
 it exists because cmux grew far past that.
 
+There's no code formatter, by design: no Prettier, no Oxfmt. Don't run one (not even with `npx`) and don't add one; match the surrounding style yourself.
+
 # Architecture
 
 - `packages/daemon` (npm name `miks`): owns every PTY. Each pane is a
