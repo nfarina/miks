@@ -203,6 +203,18 @@ if [[ "$MODE" == "mac" ]]; then
   # is looked at, so the old one is deleted rather than trashed: it's build
   # output, and the copy we install replaces it.
   LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+  # Only ever our own app: another with the same name (an App Store app
+  # called the same thing) is left alone, and nothing is installed.
+  OURS="$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Contents/Info.plist")"
+  if [[ -d "/Applications/$NAME.app" && ! -L "/Applications/$NAME.app" ]]; then
+    THEIRS="$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "/Applications/$NAME.app/Contents/Info.plist" 2>/dev/null || true)"
+    if [[ "$THEIRS" != "$OURS" ]]; then
+      echo "/Applications/$NAME.app is another app ($THEIRS), not $OURS. Not replacing it." >&2
+      echo "Built: $APP" >&2
+      exit 1
+    fi
+  fi
+
   for OLD in "/Applications/$NAME.app" "/Applications/$NAME"; do
     if [[ -e "$OLD" || -L "$OLD" ]]; then
       echo "Replacing $OLD"
