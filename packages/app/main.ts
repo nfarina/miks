@@ -1065,6 +1065,7 @@ function buildMenu() {
         { role: "unhide" },
         { type: "separator" },
         { role: "quit" },
+        { type: "separator", visible: settings.keepDaemonRunning },
         {
           // With "Keep terminals running" on, Quit leaves this Mac's daemon
           // running; this is the quit that doesn't (before a macOS update,
