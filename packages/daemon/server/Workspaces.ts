@@ -25,7 +25,7 @@ import { type FileContents, readForPanel, writeFromPanel } from "./Files.ts";
 import { Pane, ZSH_INTEGRATION } from "./Pane.ts";
 import { BackgroundTasks } from "./BackgroundTasks.ts";
 import { GrokTranscript, grokHook } from "./Grok.ts";
-import { AGY_ASKING, AGY_BUSY, AGY_READY, AgyTranscript, agyHook, agyReply, agyTranscriptPath, findAgyConversation } from "./Antigravity.ts";
+import { AGY_ASKING, AGY_BUSY, AGY_READY, AgyTranscript, agyHook, agyReply, agyTitle, agyTranscriptPath, findAgyConversation } from "./Antigravity.ts";
 import { ClaudeTranscript, SKIPPED_ASK } from "./ClaudeTranscript.ts";
 import { findCodexSession } from "./CodexSessions.ts";
 import { CodexTranscript } from "./CodexTranscript.ts";
@@ -168,6 +168,8 @@ export class Workspaces extends EventEmitter<{
   private readonly backgrounds = new Map<string, BackgroundTasks>();
   /** A finished turn waits a moment before it's `done` (see applyHook). */
   private readonly pendingDone = new Map<string, NodeJS.Timeout>();
+  /** What each tab's Antigravity conversation is called, which its terminal's title doesn't say. */
+  private readonly agyTitles = new Map<string, string | undefined>();
   /** The title each tab's Codex was last looked up by, so it's once per title. */
   private readonly codexLookups = new Map<string, string>();
   /**
@@ -595,6 +597,11 @@ export class Workspaces extends EventEmitter<{
     for (const [tabId, pane] of this.panes) {
       if (pane.running() === "agy") changed = this.pollAgy(tabId, pane) || changed;
       const known = this.sessions.get(tabId);
+      if (known?.agent === "antigravity") {
+        const title = known.id === NEW_SESSION ? undefined : agyTitle(known.id);
+        if (title !== this.agyTitles.get(tabId)) changed = true;
+        this.agyTitles.set(tabId, title);
+      }
       if (pane.running() !== "codex" || (known && known.id !== NEW_SESSION)) continue;
       const title = pane.displayTitle;
       if (this.codexLookups.get(tabId) === title) continue;
@@ -861,6 +868,7 @@ export class Workspaces extends EventEmitter<{
     this.agents.delete(tabId);
     this.sessions.delete(tabId);
     this.codexLookups.delete(tabId);
+    this.agyTitles.delete(tabId);
     this.codexTitled.delete(tabId);
     this.codexReporting.delete(tabId);
     this.restoredSessions.delete(tabId);
@@ -1450,11 +1458,13 @@ export class Workspaces extends EventEmitter<{
 
   private getTab(id: string): Tab {
     const agent = this.agents.get(id);
+    const title = this.panes.get(id)?.displayTitle ?? "";
     return {
       id,
       // Its history file's name, which a restore gives back to it.
       key: this.historyIds.get(id),
-      title: this.panes.get(id)?.displayTitle ?? "",
+      // Just the program's name means it's set no title of its own.
+      title: (title === "agy" && this.agyTitles.get(id)) || title,
       cwd: this.cwds.get(id) ?? null,
       agent: agent && this.restoredSessions.has(id) ? { ...agent, restored: true } : (agent ?? null),
       running: this.panes.get(id)?.running() ?? null,
@@ -1483,6 +1493,7 @@ export class Workspaces extends EventEmitter<{
     this.agents.delete(tabId);
     this.sessions.delete(tabId);
     this.codexLookups.delete(tabId);
+    this.agyTitles.delete(tabId);
     this.codexTitled.delete(tabId);
     this.codexReporting.delete(tabId);
     this.restoredSessions.delete(tabId);

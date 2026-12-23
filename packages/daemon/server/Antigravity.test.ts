@@ -2,7 +2,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { expect, test } from "vitest";
-import { AGY_ASKING, AGY_BUSY, AGY_READY, AgyTranscript, agyHook, agyReply } from "./Antigravity.ts";
+import { AGY_ASKING, AGY_BUSY, AGY_READY, AgyTranscript, agyHook, agyReply, agyTitle } from "./Antigravity.ts";
 
 const step = (fields: object) => JSON.stringify({ created_at: "2026-11-01T23:40:50Z", status: "DONE", ...fields });
 const prompt = (index: number, text: string) =>
@@ -77,4 +77,18 @@ test("its footers say what they should", () => {
   expect(AGY_READY.test("Trust this folder?")).toBe(false);
   expect(AGY_BUSY.test("esc to cancel")).toBe(true);
   expect(AGY_ASKING.test("Requesting permission for:\n sleep 6")).toBe(true);
+});
+
+test("a conversation's title is in its annotations", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "miks-agy-"));
+  fs.mkdirSync(path.join(home, "annotations"));
+  const write = (text: string) => fs.writeFileSync(path.join(home, "annotations/1234-abcd.pbtxt"), text);
+
+  expect(agyTitle("1234-abcd", home)).toBeUndefined();
+  write('title:"Holiday cards" last_user_view_time:{seconds:1797786866 nanos:683770000} marked_as_unread:false');
+  expect(agyTitle("1234-abcd", home)).toBe("Holiday cards");
+  write(String.raw`marked_as_unread:false title: "The \"big\" café \\ list"`);
+  expect(agyTitle("1234-abcd", home)).toBe(String.raw`The "big" café \ list`);
+  write("marked_as_unread:false");
+  expect(agyTitle("1234-abcd", home)).toBeUndefined();
 });

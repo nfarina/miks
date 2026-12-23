@@ -27,6 +27,22 @@ export function agyTranscriptPath(id: string, home = conversations()): string {
   return path.join(home, "brain", id, ".system_generated/logs/transcript_full.jsonl");
 }
 
+/**
+ * What a conversation is called: the name Antigravity gives it, or yours from
+ * `/rename`. It never puts it in the terminal's title (unless you set that up
+ * in it), but keeps it in a small protobuf text file of its own.
+ */
+export function agyTitle(id: string, home = conversations()): string | undefined {
+  let text: string;
+  try {
+    text = fs.readFileSync(path.join(home, "annotations", `${id}.pbtxt`), "utf8");
+  } catch {
+    return;
+  }
+  const quoted = text.match(/(?:^|\s)title:\s*"((?:[^"\\]|\\.)*)"/)?.[1];
+  return quoted?.replace(/\\(.)/g, (_escape, char) => (/[nrt]/.test(char) ? " " : char)).trim() || undefined;
+}
+
 /** Antigravity's payloads don't name their event; what's in them does. */
 function agyEvent(payload: any): string | undefined {
   if (typeof payload?.terminationReason === "string") return "Stop";

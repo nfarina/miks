@@ -858,7 +858,10 @@ cancel` once it's past a trust screen, which is when a tab gets its panel;
 whatever the docs say, so the footer's "esc to cancel" going ends the turn. A
 long command moves to the background, ending the turn with `fullyIdle: false`,
 with no `PostToolUse`. `agy -c` holds `presence/<id>.lock` open from the start,
-so `lsof` finds it before any prompt. The transcript is `transcript_full.jsonl`
+so `lsof` finds it before any prompt. A conversation's name (its own, within a
+second of the first prompt, or `/rename`'s) is in `annotations/<id>.pbtxt`,
+which is the tab's title (`agyTitle`) unless `agy` is set up to give the
+terminal one. The transcript is `transcript_full.jsonl`
 in the conversation's `brain` folder (`transcript.jsonl` truncates, and quotes
 its arguments): a line per step. Rewinding wrote a step again under its index,
 so a step at or before the last replaces what's past it; a rewind past that
