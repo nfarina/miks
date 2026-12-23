@@ -3,14 +3,16 @@
 // somewhere in its repo by how it ends, or a file to be made in a folder
 // that's there), opening it (a file in the panel, a folder in Finder) and
 // showing it in Files and Finder; if a web address, opening that. A link to
-// a path (`[fit-ring.3mf](./lunch-lid/fit-ring.3mf)`, as Codex writes them)
-// gets the same, where the page would make it an address on its own origin.
+// a path (`[fit-ring.3mf](./lunch-lid/fit-ring.3mf)`, as Codex writes them, or
+// Antigravity's `file:` ones, `fileLinks.ts`) gets the same, where the page
+// would make it an address on its own origin.
 import { PopupMenu, PopupMenuText } from "crosswing/components/PopupMenu";
 import { usePopup } from "crosswing/modals/popup/usePopup";
 import { AppWindow, Copy, ExternalLink, FilePlus, FileText, FolderOpen, FolderSearch, FolderTree } from "lucide-react";
 import { type MouseEvent } from "react";
 import { revealInFiles } from "./ChatPanel";
 import { daemon, type FoundPath, isRemote } from "./daemon";
+import { lineOfLink, pathOfLink } from "./fileLinks";
 import { openLink } from "./links";
 import { DEVICE_SETTINGS } from "./settings";
 
@@ -18,7 +20,7 @@ import { DEVICE_SETTINGS } from "./settings";
 const LOOKUP_MS = 1500;
 
 export function useCodeMenu(tabId: string): { onClick: (event: MouseEvent) => boolean } {
-  const menu = usePopup((code: string, found: FoundPath, link: boolean) => {
+  const menu = usePopup((code: string, found: FoundPath, link: boolean, line: number | null) => {
     // Finder only where Finder is: a Miks window on this Mac.
     const finder = !DEVICE_SETTINGS && !isRemote();
     const openPath = finder ? window.miks?.openPath : undefined;
@@ -31,7 +33,9 @@ export function useCodeMenu(tabId: string): { onClick: (event: MouseEvent) => bo
         {found && !found.folder && (
           <PopupMenuText
             icon={found.missing ? <FilePlus /> : <FileText />}
-            onClick={() => daemon.send({ type: "openFile", tabId, path: found.path })}
+            onClick={() =>
+              daemon.send({ type: "openFile", tabId, path: found.path, at: line ? { line, column: 0, length: 0 } : undefined })
+            }
             children={found.missing ? "Create in Miks" : "Open in Miks"}
           />
         )}
@@ -87,7 +91,7 @@ export function useCodeMenu(tabId: string): { onClick: (event: MouseEvent) => bo
     const ref = { current: element };
     void lookUp(tabId, code, !!linkPath).then((found) => {
       // Gone from the page (the conversation moved on) while it looked.
-      if (element.isConnected) menu.show(ref, code, found, !!linkPath);
+      if (element.isConnected) menu.show(ref, code, found, !!linkPath, linkPath ? lineOfLink(href!) : null);
     });
     return true;
   }
@@ -101,21 +105,6 @@ function lookUp(tabId: string, code: string, link = false): Promise<FoundPath> {
   if (!text || text.length > 1024 || (!link && /\s/.test(text)) || isWebAddress(text)) return Promise.resolve(null);
   const timeout = new Promise<FoundPath>((resolve) => setTimeout(() => resolve(null), LOOKUP_MS));
   return Promise.race([daemon.findPaths(tabId, [text], { search: true }).then(([found]) => found ?? null), timeout]);
-}
-
-/**
- * The path a link's `href` is, as written, if it's one: no scheme (web
- * addresses, `mailto:`), no other host (`//…`), and not within the message
- * (`#…`). Escapes undone (`my%20scan.png`), as the file's name has none.
- */
-function pathOfLink(href: string): string | null {
-  if (!href || href.startsWith("#") || href.startsWith("//") || /^[a-z][a-z0-9+.-]*:/i.test(href)) return null;
-  const path = href.split("#")[0];
-  try {
-    return decodeURIComponent(path);
-  } catch {
-    return path;
-  }
 }
 
 const parentOf = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/";

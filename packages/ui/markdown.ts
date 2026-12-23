@@ -21,6 +21,7 @@ import xml from "highlight.js/lib/languages/xml";
 import yaml from "highlight.js/lib/languages/yaml";
 import { Marked } from "marked";
 import { markedHighlight } from "marked-highlight";
+import { withoutFileScheme } from "./fileLinks";
 
 const languages = { bash, css, diff, javascript, json, markdown, plaintext, python, shell, sql, swift, typescript, xml, yaml };
 for (const [name, language] of Object.entries(languages)) hljs.registerLanguage(name, language);
@@ -53,8 +54,17 @@ const doubleTildeOnly = {
   },
 };
 
+// Links and images at `file:` addresses, as Antigravity writes them, by their
+// paths, which the panels open: sanitizing takes `file:` ones out.
+const filesAsPaths = {
+  walkTokens(token: { type: string; href?: string }) {
+    if ((token.type === "link" || token.type === "image") && token.href) token.href = withoutFileScheme(token.href);
+  },
+};
+
 const marked = new Marked(
   doubleTildeOnly,
+  filesAsPaths,
   {
     gfm: true,
     renderer: {
@@ -67,7 +77,7 @@ const marked = new Marked(
 // An agent's links to apps (`harbor://…`, `vscode://…`) are links: DOMPurify
 // keeps only the web's and a few others' schemes, leaving the rest an `<a>`
 // with no `href` that looks like a link and does nothing. Never script,
-// `data:` or `file:` ones.
+// `data:` or `file:` ones (`filesAsPaths` has made those paths).
 const CHAT_URI = /^(?!(?:javascript|vbscript|data|file):)(?:[a-z][a-z0-9+.-]*:|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i;
 
 /**
@@ -94,6 +104,7 @@ export function renderMarkdown(text: string, { breaks = false }: { breaks?: bool
 const slugs = new Map<string, number>();
 const documentMarked = new Marked(
   doubleTildeOnly,
+  filesAsPaths,
   { gfm: true },
   highlight(),
   {
@@ -163,7 +174,7 @@ export const isMarkdown = (path: string) => /\.(md|markdown|mdown|mkdn?|mdx)$/i.
  * addresses, `mailto:` and the like, and links within the file (`#…`).
  */
 export function resolveLocalPath(href: string, from: string): string | null {
-  // Any scheme (DOMPurify takes out `file:` ones), or another host.
+  // Any scheme (`file:` ones are paths by now), or another host.
   if (href.startsWith("#") || href.startsWith("//") || /^[a-z][a-z0-9+.-]*:/i.test(href)) return null;
   try {
     const base = "file://" + encodeURI(from).replace(/[?#]/g, encodeURIComponent);

@@ -697,7 +697,10 @@ resizes); keep it passing.
   started), then by how it ends among the repo's files (`codeMenu.tsx`,
   only if one fits, or one under the shell's folder), then as a file to be
   made (`missing`: Create in Miks) where its folder is, if it has a `/` or
-  starts with a dot. Terminal hovers never search.
+  starts with a dot. Terminal hovers never search. A link to a file gets the
+  same menu: Codex writes paths, Antigravity `file:///…#L12-L20`, which
+  `ui/fileLinks.ts` makes a path before DOMPurify would take its `href` out
+  (a link that did nothing), and Open in Miks goes to its line.
 
 - `miks browse <url>` (`POST /api/browse`, `Tab.page`) shows a page in the
   panel (`ui/BrowseView.tsx`, a `<webview>`), switching Chat | file | page
