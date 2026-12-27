@@ -280,9 +280,11 @@ function TabView({ tab, workspaceId, active }: { tab: Tab; workspaceId: string; 
 // that copy (sized from the border box) matches and nothing shifts.
 const StyledTab = styled.div`
   display: flex;
-  flex-shrink: 1;
+  /* Shrinks to what's in it (a dot, ↻ and ✕ take room a plain tab doesn't
+     need) with its title at its minimum, past which the tabs scroll. */
+  flex: 0 1 auto;
   box-sizing: border-box;
-  min-width: 60px;
+  min-width: auto;
   max-width: 222px;
   padding: 0 1px;
   cursor: default;
@@ -293,7 +295,7 @@ const StyledTab = styled.div`
     align-items: center;
     gap: 7px;
     box-sizing: border-box;
-    min-width: 0;
+    min-width: auto;
     flex-grow: 1;
     height: 26px;
     padding: 0 6px 0 10px;
@@ -315,12 +317,22 @@ const StyledTab = styled.div`
       }
     }
 
+    /* The title wants all its width, but gives it up down to the track's
+       minimum, which a nowrap block's min-content wouldn't: that would be all
+       of it. */
     > .title {
+      display: grid;
+      grid-template-columns: minmax(56px, max-content);
       min-width: 0;
       overflow: hidden;
-      text-overflow: ellipsis;
       white-space: nowrap;
       font: ${fonts.display({ size: 12 })};
+
+      > span {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
     }
 
     > .close {
@@ -381,6 +393,7 @@ const StyledTab = styled.div`
       border-radius: 10px;
 
       > .title {
+        grid-template-columns: minmax(84px, max-content);
         font-size: 14px;
       }
 
@@ -400,38 +413,6 @@ const StyledTab = styled.div`
       opacity: 0.7;
     }
 
-    /* Enough to tell it from the others, and to scroll past that. */
-    min-width: 92px;
-  `)}
-
-  /* A phone's width: each tab as wide as what's in it (a dot, ↻ and ✕ take
-     room a plain tab doesn't need), sharing out what's left over. The title
-     wants all its width, but gives it up down to the track's minimum, which
-     a nowrap block's min-content wouldn't: that would be all of it. */
-  @media (hover: none) and (max-width: 600px) {
-    flex: 1 1 auto;
-    min-width: auto;
-
-    > .box {
-      min-width: auto;
-
-      > .title {
-        display: grid;
-        grid-template-columns: minmax(40px, max-content);
-
-        > span {
-          min-width: 0;
-          overflow: hidden;
-          text-overflow: ellipsis;
-        }
-      }
-    }
-
-    /* The tab you're on keeps more of its title, past which the tabs scroll. */
-    &[data-active="true"] > .box > .title {
-      grid-template-columns: minmax(84px, max-content);
-    }
-
     /* Only the tab you're on has one here, so the others needn't leave room. */
     &:not([data-active="true"]) > .box {
       padding-right: 12px;
@@ -439,6 +420,16 @@ const StyledTab = styled.div`
       > .close {
         display: none;
       }
+    }
+  `)}
+
+  /* A phone's width: the tabs share out what's left over, and the ones you
+     aren't on give up more of their titles. */
+  @media (hover: none) and (max-width: 600px) {
+    flex: 1 1 auto;
+
+    &:not([data-active="true"]) > .box > .title {
+      grid-template-columns: minmax(56px, max-content);
     }
   }
 `;
