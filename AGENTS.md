@@ -370,7 +370,8 @@ resizes); keep it passing.
   version must match the browser's in `~/Library/Caches/ms-playwright`).
 - With the sidebar hidden (⌘B), the traffic lights sit over the tab bar,
   which is inset to clear them; the sidebar's minimum width does the same.
-  Where the sidebar would leave the terminals under 320px (a phone held
+  Where the sidebar would leave the terminals under 320px (on a device,
+  500px: a phone, or an open iPhone Duo, held
   upright), it goes over them instead (PanelLayout's `auto`), and picking a
   workspace hides it.
 - xterm.js sends a full-screen program at most one wheel report (or arrow

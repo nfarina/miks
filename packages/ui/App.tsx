@@ -29,7 +29,7 @@ import {
 import { closeTab, closeWorkspace } from "./closing";
 import { daemon, type Target, useDaemon, useMacs, useTarget } from "./daemon";
 import { renderMarkdown } from "./markdown";
-import { getSettings, setFontSize, updateSettings, useSettings } from "./settings";
+import { DEVICE_SETTINGS, getSettings, setFontSize, updateSettings, useSettings } from "./settings";
 import { Sidebar } from "./Sidebar";
 import { STATUS_LABELS, workspaceTitle } from "./status";
 import { listenForFind } from "./find";
@@ -138,8 +138,9 @@ export function App() {
         className="layout"
         edge="left"
         // Beside the terminals, unless that leaves them narrower than
-        // contentMinSize (a phone held upright, a narrow window): then over
-        // them, and a tap outside hides it.
+        // contentMinSize: then over them, and a tap outside hides it. On a
+        // device, that's a phone, or an open iPhone Duo held upright (669pt),
+        // but not an iPad mini (744pt); on a Mac, only a very narrow window.
         mode="auto"
         panelVisible={sidebarVisible}
         onPanelVisibleChange={(visible) => updateSettings({ sidebarVisible: visible })}
@@ -147,7 +148,7 @@ export function App() {
         // Room for the traffic lights, which sit over the sidebar's top.
         panelMinSize={180}
         panelMaxSize={480}
-        contentMinSize={320}
+        contentMinSize={DEVICE_SETTINGS ? 500 : 320}
         // ⌘B is a menu item; a hotkey here would never see it past the terminal.
         hotkey={null}
         hideToolbarButton
