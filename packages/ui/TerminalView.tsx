@@ -172,25 +172,51 @@ export function TerminalView({
     // or the window edge refits on every frame, and each size the pane takes
     // is a SIGWINCH that makes Claude Code or vim redraw.
     let resizeTimer: ReturnType<typeof setTimeout> | null = null;
-    const resize = terminal.onResize(({ cols, rows }) => {
+    const sendSize = () => {
       if (resizeTimer) clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(() => {
-        daemon.send({ type: "resize", tabId, cols, rows });
-        settling.sent();
-      }, 100);
+      resizeTimer = null;
+      daemon.send({ type: "resize", tabId, cols: terminal.cols, rows: terminal.rows });
+      settling.sent();
+    };
+    const resize = terminal.onResize(() => {
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(sendSize, RESIZE_WAIT_MS);
     });
 
-    const observer = new ResizeObserver(() => {
+    // On a device, the terminal itself waits too: refitting (rewrapping the
+    // scrollback, a new canvas, the blur over it) on each frame of the
+    // sidebar or the on-screen keyboard sliding made them sluggish. A Mac
+    // keeps up, and shows the text rewrap as you drag.
+    let refitTimer: ReturnType<typeof setTimeout> | null = null;
+    const refit = () => {
+      refitTimer = null;
+      release(container);
       if (!activeRef.current) return;
       const { cols, rows } = terminal;
       fit.fit();
       drawNow(terminal);
-      if (DEVICE_SETTINGS && (terminal.cols !== cols || terminal.rows !== rows)) settling.start();
+      if (terminal.cols === cols && terminal.rows === rows) return;
+      settling.start();
+      // It's held still already.
+      sendSize();
+    };
+
+    const observer = new ResizeObserver(() => {
+      if (!activeRef.current) return;
+      if (DEVICE_SETTINGS) {
+        hold(container, terminal, fit);
+        if (refitTimer) clearTimeout(refitTimer);
+        refitTimer = setTimeout(refit, RESIZE_WAIT_MS);
+      } else {
+        fit.fit();
+        drawNow(terminal);
+      }
     });
-    observer.observe(containerRef.current!);
+    observer.observe(container);
 
     return () => {
       observer.disconnect();
+      if (refitTimer) clearTimeout(refitTimer);
       container.removeEventListener("paste", onPaste, { capture: true });
       searched.dispose();
       input.dispose();
@@ -498,6 +524,31 @@ const SETTLE_LIMIT_MS = 700;
 /** Output that stops this long after the resize is the redraw done. */
 const SETTLE_QUIET_MS = 80;
 
+/** How long a size holds before it counts as the new one. */
+const RESIZE_WAIT_MS = 100;
+
+/**
+ * Keeps the terminal as it's drawn while its area changes size, cut off at
+ * the area's edges, and moved up as the area gets shorter by as much as
+ * refitting will move it: so the cursor's line stays above the on-screen
+ * keyboard as it comes up.
+ */
+function hold(container: HTMLElement, terminal: Terminal, fit: FitAddon) {
+  const screen = terminal.element?.querySelector<HTMLElement>(".xterm-screen");
+  const rows = fit.proposeDimensions()?.rows;
+  if (!screen || !rows) return;
+  const hidden = Math.max(0, terminal.buffer.active.cursorY + 1 - rows);
+  container.dataset.holding = "true";
+  terminal.element!.style.transform = hidden ? `translateY(${(-hidden * screen.offsetHeight) / terminal.rows}px)` : "";
+}
+
+/** Ends hold(), as the terminal takes the new size. */
+function release(container: HTMLElement) {
+  delete container.dataset.holding;
+  const element = container.querySelector<HTMLElement>(".xterm");
+  if (element) element.style.transform = "";
+}
+
 /**
  * Draws what's waiting to be drawn now, not on the next frame. A refit
  * resizes the canvas at once and draws on the next animation frame, but a
@@ -745,6 +796,11 @@ export const StyledTerminalView = styled.div`
 
   &[data-active="true"] {
     visibility: visible;
+  }
+
+  /* Still at its old size, which can be past its new edges (hold()). */
+  &[data-holding] {
+    overflow: clip;
   }
 
   /* Out of focus while a new size settles (settle()), then into it. */
