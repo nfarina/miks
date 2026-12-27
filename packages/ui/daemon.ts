@@ -7,6 +7,7 @@ import type { Settings } from "miks/shared/settings";
 import type { TailnetMac } from "miks/shared/tailscale";
 import { useSyncExternalStore } from "react";
 import { clientInfo } from "./client";
+import { share } from "./share";
 
 type Unsubscribe = () => void;
 
@@ -479,7 +480,7 @@ class DaemonClient {
   private receive(message: DaemonMessage) {
     switch (message.type) {
       case "state":
-        return this.update({ state: message.state });
+        return this.update({ state: share(this.snapshot.state, message.state) });
       case "folder":
       case "fileList":
       case "definition": {

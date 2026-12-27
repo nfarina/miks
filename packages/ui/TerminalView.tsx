@@ -228,7 +228,7 @@ export function TerminalView({
       unconnect();
       unstream();
       daemon.send({ type: "detach", tabId });
-      webglAddons.get(terminal)?.dispose();
+      dropWebgl(terminal);
       terminal.dispose();
       viewRef.current = null;
       if (views.get(tabId) === view) views.delete(tabId);
@@ -291,8 +291,6 @@ export function TerminalView({
       window.removeEventListener("keydown", takeBack, { capture: true });
       window.removeEventListener("pointerdown", takeBack, { capture: true });
       if (activeView === view) activeView = null;
-      webglAddons.get(view.terminal)?.dispose();
-      webglAddons.delete(view.terminal);
     };
   }, [active]);
 
@@ -769,22 +767,34 @@ export function clearActiveTerminal() {
   daemon.send({ type: "clear", tabId: view.tabId });
 }
 
+/** The terminals with a WebGL renderer, the one on screen longest ago first. */
+const webglAddons = new Map<Terminal, WebglAddon>();
+
 /**
- * Only the visible terminal gets a WebGL renderer: Chromium caps how many
- * WebGL contexts a page can have, and hidden terminals don't need one.
+ * How many keep theirs, once off screen too: making one again is much of what
+ * switching tabs takes, but a page can have only so many contexts (about 16).
  */
-const webglAddons = new WeakMap<Terminal, WebglAddon>();
+const WEBGL_KEPT = 4;
+
+function dropWebgl(terminal: Terminal) {
+  const webgl = webglAddons.get(terminal);
+  webglAddons.delete(terminal);
+  webgl?.dispose();
+}
 
 function prepareActive(terminal: Terminal, fit: FitAddon) {
   if (!webglAddons.has(terminal)) {
     const webgl = new WebglAddon();
-    webgl.onContextLoss(() => {
-      webgl.dispose();
-      webglAddons.delete(terminal);
-    });
+    webgl.onContextLoss(() => dropWebgl(terminal));
     terminal.loadAddon(webgl);
     webglAddons.set(terminal, webgl);
+  } else {
+    // The latest, last.
+    const webgl = webglAddons.get(terminal)!;
+    webglAddons.delete(terminal);
+    webglAddons.set(terminal, webgl);
   }
+  for (const other of [...webglAddons.keys()].slice(0, -WEBGL_KEPT)) dropWebgl(other);
 
   fit.fit();
 }

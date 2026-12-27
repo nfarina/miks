@@ -533,6 +533,7 @@ export function ChatLayout({
   return (
     <StyledChatLayout
       data-active={active}
+      data-skipped={DEVICE_SETTINGS && !active}
       data-expanded={expanded}
       ref={ref}
       onFocus={(event) => {
@@ -697,6 +698,13 @@ const StyledChatLayout = styled.div`
 
   &[data-active="true"] {
     visibility: visible;
+  }
+
+  /* On a device, one not on screen isn't laid out either: they were all laid
+     out again, conversations and all, on each frame of the sidebar sliding.
+     Unlike display: none, it keeps its scroll positions. */
+  &[data-skipped="true"] {
+    content-visibility: hidden;
   }
 
   > * {

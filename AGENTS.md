@@ -358,8 +358,16 @@ resizes); keep it passing.
   sidebar (a PanelLayout) or the window edge sends one, not one per frame.
   On a device (`DEVICE_SETTINGS`) the terminal itself waits as long to refit
   (`hold` in `TerminalView.tsx`), cut off at its area's edges meanwhile and
-  moved up to keep the cursor's line above the keyboard: a refit per frame,
-  blurred, made the sidebar sluggish.
+  moved up to keep the cursor's line above the keyboard.
+- Every tab of every workspace stays mounted, conversation and all, so
+  whatever resizes or renders them all is slow on a device (WebKit took
+  490ms to switch workspaces with 20 long chats; now about 90). There,
+  those not on screen are `content-visibility: hidden` (`ChatLayout`),
+  which skips their layout but keeps their scroll positions; `share.ts`
+  keeps a `state` message's unchanged tabs the same objects, so they don't
+  render again; and the last 4 terminals on screen keep their WebGL renderer.
+  Playwright's WebKit runs the built UI on `demo.js` to measure it (its
+  version must match the browser's in `~/Library/Caches/ms-playwright`).
 - With the sidebar hidden (⌘B), the traffic lights sit over the tab bar,
   which is inset to clear them; the sidebar's minimum width does the same.
   Where the sidebar would leave the terminals under 320px (a phone held
