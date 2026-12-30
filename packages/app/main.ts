@@ -694,6 +694,8 @@ ipcMain.handle("miks:chooseBrowser", async (event) => {
   return canceled ? null : (filePaths[0] ?? null);
 });
 
+ipcMain.on("miks:restartDaemon", (event) => void restartDaemon(BrowserWindow.fromWebContents(event.sender) ?? undefined));
+
 // The page asks before doing something it can't undo (closing a tab with a
 // program running in it): a native sheet, like the quit warning.
 ipcMain.handle("miks:confirm", async (event, { message, detail, button }: { message: string; detail: string; button: string }) => {

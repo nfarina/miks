@@ -10,7 +10,7 @@ import { fetchImageForPanel, findPaths, readImageForPanel, showFolder } from "./
 import { findDefinition, stopLanguageServers } from "./Language.ts";
 import { listFiles, readFolder, searchFiles } from "./Search.ts";
 import type { PaneViewer } from "./Pane.ts";
-import { checkPermissions, permissionsApp, requestPermission } from "./Permissions.ts";
+import { checkPermissions, isAppGone, permissionsApp, requestPermission } from "./Permissions.ts";
 import { browseUrl } from "../shared/browse.ts";
 import { dictationState, keysPath, transcribe } from "./Dictation.ts";
 import { versionInfo, versionReport } from "./Version.ts";
@@ -257,6 +257,12 @@ export async function serve({
   checkDictation();
   fs.watchFile(keysPath(home), { interval: 2000, persistent: false }, checkDictation);
 
+  // Whether an update deleted the app we run from. It relaunches the UI, so
+  // each window connecting is when to look.
+  const checkApp = async () => {
+    if (!workspaces.getState().appGone && (await isAppGone())) workspaces.setAppGone();
+  };
+
   let broadcastPending = false;
   workspaces.on("change", () => {
     // Coalesce bursts (a tab closing changes several things at once).
@@ -310,6 +316,7 @@ export async function serve({
         case "hello":
           if (message.client) clients.set(socket, message.client);
           send({ type: "state", state: workspaces.getState() });
+          void checkApp();
           // Every tab's, empty ones too: a window that was away (the iOS app,
           // suspended) still has the draft that was sent while it was gone.
           for (const [tabId, text] of workspaces.getDrafts()) send({ type: "draft", tabId, text });
@@ -544,6 +551,7 @@ export async function serve({
         case "resize":
           return workspaces.getPane(message.tabId)?.resize(message.cols, message.rows, viewers.get(message.tabId));
         case "permissions":
+          void checkApp();
           return void sendPermissions();
         case "requestPermission":
           return void requestPermission(message.id, sendPermissions);

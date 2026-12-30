@@ -346,6 +346,15 @@ resizes); keep it passing.
   counted for nothing. With Full Disk Access, reading Desktop or Downloads
   never asks, and their preflight stays "not asked". Location isn't listed: locationd goes by the
   executable asking (osascript, here), never the responsible app.
+- An update (Squirrel) moves the old Miks.app to a temporary folder and deletes
+  it, under a daemon left running, and then macOS denies its terminals every
+  permission until it restarts: tccd finds who's asking by its executable
+  (`proc_pidpath_audittoken() failed … No such file or directory`). The grants
+  stay, and match again after. `isAppGone` looks the same way, as each window
+  connects (`state.appGone`, since protocol 27), for a banner and Settings →
+  Permissions to offer Restart daemon…. Verified on a scratch launchd daemon
+  from a copy of Miks.app: 19 granted, 18 denied once it was deleted, 19 again
+  restarted. `install:app`'s rsync keeps the path, so it isn't flagged.
 - `open` passes the calling shell's environment, so launching Miks.app from a
   Miks pane used to carry that pane's variables in.
 - Third-party install scripts are off globally; `scripts/postinstall.ts` does

@@ -8,7 +8,7 @@ import type { MachineSettings } from "./settings.ts";
  * Bumped when a message changes shape or appears, so a UI talking to another
  * Mac's daemon can tell it's a different Miks. Before 2 there was none.
  */
-export const PROTOCOL_VERSION = 26;
+export const PROTOCOL_VERSION = 27;
 
 /**
  * What a coding agent in a pane is up to, as reported by its hooks.
@@ -215,6 +215,12 @@ export type DaemonState = {
   keeper?: KeeperState;
   /** Whether its Mac can dictate (`transcribe`), and if not, why. Since protocol 26. */
   dictation?: { error?: string };
+  /**
+   * Its app was updated and the one it runs from deleted, so macOS can't tell
+   * who it is and denies its terminals everything until it restarts
+   * (Permissions.ts). Since protocol 27.
+   */
+  appGone?: boolean;
 };
 
 /** What the keeper (daemon/keeper) says: whether it can hold the keyboard, whether the Mac's plugged in, and whether the screen's dark. */

@@ -163,6 +163,7 @@ export class Workspaces extends EventEmitter<{
   private keeper: KeeperState | undefined;
   /** Whether this Mac can dictate (a Groq key), and if not, why. */
   private dictation: { error?: string } | undefined;
+  private appGone = false;
   private machine: MachineSettings;
   /** What each tab's Claude session has running in the background. */
   private readonly backgrounds = new Map<string, BackgroundTasks>();
@@ -267,6 +268,7 @@ export class Workspaces extends EventEmitter<{
       keeper: this.keeper,
       machine: this.machine,
       dictation: this.dictation,
+      appGone: this.appGone,
       workspaces: this.workspaces.map((workspace) => ({
         id: workspace.id,
         title: workspace.title,
@@ -817,6 +819,13 @@ export class Workspaces extends EventEmitter<{
   setDictation(dictation: { error?: string }) {
     if (this.dictation?.error === dictation.error && this.dictation) return;
     this.dictation = dictation;
+    this.emit("change");
+  }
+
+  /** For good: only a restart brings it back. */
+  setAppGone() {
+    if (this.appGone) return;
+    this.appGone = true;
     this.emit("change");
   }
 

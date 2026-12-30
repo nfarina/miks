@@ -2,7 +2,8 @@
 // `osascript -l JavaScript permissions.js status` prints every permission's
 // status as JSON, and `… request <id>` asks for one, returning once it's
 // answered. Run by the daemon, so macOS takes it for the daemon (Miks
-// Helper), which is who every program in its terminals counts as.
+// Helper), which is who every program in its terminals counts as. And
+// `… path <pid>` prints where a process's executable is, if macOS can say.
 
 ObjC.import("Foundation");
 
@@ -40,7 +41,18 @@ function run(argv) {
   const [mode, id] = argv;
   if (mode === "status") return JSON.stringify(status());
   if (mode === "request") return JSON.stringify({ answered: request(id) });
-  throw new Error("Usage: permissions.js status | request <id>");
+  if (mode === "path") return executablePath(Number(id));
+  throw new Error("Usage: permissions.js status | request <id> | path <pid>");
+}
+
+/** Where it is now, wherever it was started from; empty once it's been deleted. */
+function executablePath(pid) {
+  const size = 4096; // PROC_PIDPATHINFO_MAXSIZE.
+  ObjC.bindFunction("proc_pidpath", ["int", ["int", "void *", "unsigned int"]]);
+  const buffer = $.NSMutableData.dataWithLength(size);
+  const length = $.proc_pidpath(pid, buffer.mutableBytes, size);
+  if (length <= 0) return "";
+  return $.NSString.alloc.initWithDataEncoding(buffer.subdataWithRange($.NSMakeRange(0, length)), $.NSUTF8StringEncoding).js;
 }
 
 function status() {

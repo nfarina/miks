@@ -73,6 +73,24 @@ export async function permissionsApp(): Promise<string | null> {
   return app ? bundleValue("CFBundleName", path.join(app, "Contents/Info.plist")) : null;
 }
 
+/**
+ * Whether the app we run from has been deleted, as an update does (Squirrel
+ * moves the old one to a temporary folder, then deletes it). We run on, but
+ * macOS looks us up by our executable for every permission, finds none
+ * (tccd: "proc_pidpath_audittoken() failed"), and denies the lot until we
+ * restart, from the new one. `install:app`'s rsync doesn't do it.
+ */
+export async function isAppGone(pid = process.pid): Promise<boolean> {
+  try {
+    const { stdout } = await run("osascript", ["-l", "JavaScript", script, "path", String(pid)]);
+    const executable = stdout.trim();
+    // Still in Squirrel's temporary folder, it's about to be.
+    return !executable || executable.includes(".ShipIt.");
+  } catch {
+    return false;
+  }
+}
+
 const asking = new Set<string>();
 let queue: Promise<void> = Promise.resolve();
 

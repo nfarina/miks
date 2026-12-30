@@ -7,7 +7,7 @@ import { useDialog } from "crosswing/modals/dialog";
 import { type AgentStatus, type DaemonState, PROTOCOL_VERSION } from "miks/shared/protocol";
 import { DEFAULT_SETTINGS } from "miks/shared/settings";
 import { easing } from "crosswing/shared/easing";
-import { ChevronRight, Moon } from "lucide-react";
+import { ChevronRight, Moon, X } from "lucide-react";
 import { use, useEffect, useRef, useState } from "react";
 import { keyframes, styled } from "styled-components";
 import { HostContext } from "crosswing/host/context";
@@ -38,6 +38,7 @@ import { StatusDot } from "./StatusDot";
 import { SettingsDialog, type SettingsTab } from "./SettingsDialog";
 import { QuickOpen } from "./QuickOpen";
 import { focusActiveTerminal } from "./TerminalView";
+import { useRestartDaemon } from "./useRestartDaemon";
 import { VersionDialog } from "./VersionDialog";
 import { KeyBar } from "./KeyBar";
 import { useHandoff } from "./handoff";
@@ -71,6 +72,9 @@ export function App() {
   const settingsDialog = useDialog(() => (
     <SettingsDialog initialTab={settingsTab.current} onClose={settingsDialog.hide} />
   ));
+
+  const restartDaemon = useRestartDaemon();
+  const [appGoneHidden, setAppGoneHidden] = useState(false);
 
   const versionDialog = useDialog(() => <VersionDialog onClose={versionDialog.hide} />);
 
@@ -162,7 +166,17 @@ export function App() {
           data-remote={!!target}
         >
           {target && <MachineBadge target={target} />}
-          {(state.protocol ?? 1) !== PROTOCOL_VERSION && (
+          {state.appGone && !appGoneHidden && (
+            <div className="app-gone">
+              <span>
+                Miks was updated{target ? ` on ${target.name}` : ""}. Until its daemon restarts, macOS denies programs in its
+                terminals their permissions. <button onClick={restartDaemon}>Restart daemon…</button>
+              </span>
+              <button className="hide" aria-label="Hide" onClick={() => setAppGoneHidden(true)} children={<X />} />
+            </div>
+          )}
+          {/* Restarting it, above, is what fixes this too. */}
+          {!state.appGone && (state.protocol ?? 1) !== PROTOCOL_VERSION && (
             <button className="version-warning" onClick={versionDialog.show}>
               {target ? target.name : "The daemon"} is running a different version of Miks. Update both to the same one;
               until then, some things may not work. <span className="details">Details…</span>
@@ -269,6 +283,44 @@ export const StyledApp = styled.div`
 
       > .details {
         text-decoration: underline;
+      }
+    }
+
+    > .app-gone {
+      order: 1;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      font: ${fonts.display({ size: 12 })};
+      background: ${colors.yellow({ alpha: 0.2 })};
+      border-bottom: 1px solid ${colors.separator()};
+
+      > span {
+        flex-grow: 1;
+      }
+
+      button {
+        padding: 0;
+        border: none;
+        background: none;
+        color: inherit;
+        font: inherit;
+        text-decoration: underline;
+        cursor: pointer;
+      }
+
+      > .hide {
+        display: flex;
+        flex-shrink: 0;
+        /* Easier to tap than it looks. */
+        margin: -6px -12px;
+        padding: 6px 12px;
+
+        > svg {
+          width: 14px;
+          height: 14px;
+        }
       }
     }
 

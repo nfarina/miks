@@ -48,6 +48,8 @@ export type MiksBridge = {
   /** What this window is and where, for `miks version`; missing from an older preload. */
   client?(): Omit<ClientInfo, "ui">;
   confirm(options: { message: string; detail: string; button: string }): Promise<boolean>;
+  /** The Mac app's own Restart daemon…, which asks first; see `useRestartDaemon`. */
+  restartDaemon?(): void;
   copy(text: string): void;
   /**
    * The Macs this device connects to (by their gateways' hosts and ports),

@@ -13,6 +13,7 @@ import { PopupMenu, PopupMenuSeparator, PopupMenuText } from "crosswing/componen
 import { usePopup } from "crosswing/modals/popup/usePopup";
 import { Check, CircleAlert, Minus, Monitor, Plus, ShieldAlert, X } from "lucide-react";
 import type { Permission } from "miks/shared/protocol";
+import { installedChanged } from "miks/shared/version";
 import type { KeepAvailable, Remote } from "miks/shared/settings";
 import type { TailnetMac } from "miks/shared/tailscale";
 import { styled } from "styled-components";
@@ -20,6 +21,7 @@ import { useEffect, useState } from "react";
 import { daemon, type PermissionsEvent, useDaemon, useTarget } from "./daemon";
 import { DEVICE_SETTINGS, setFontSize, updateSettings, useSettings } from "./settings";
 import { focusActiveTerminal } from "./TerminalView";
+import { useRestartDaemon } from "./useRestartDaemon";
 
 export type SettingsTab = "general" | "remotes" | "permissions" | "advanced";
 
@@ -257,6 +259,17 @@ function PermissionSettings() {
     };
   }, [connected]);
 
+  // A daemon too old to say its app is gone (`appGone`): one that isn't
+  // what's installed there now, with nothing allowed. (Local Network's is
+  // read from its rules, so it stays as it was.)
+  const [updated, setUpdated] = useState(false);
+  useEffect(() => {
+    void daemon.version().then((info) => setUpdated(!!info && installedChanged(info)));
+  }, [connected]);
+  const nothingAllowed = !!answer && answer.permissions.every((item) => item.id === "localNetwork" || item.status !== "granted");
+  const appGone = state?.appGone ?? (updated && nothingAllowed);
+  const restartDaemon = useRestartDaemon();
+
   const app = answer?.app ?? "Miks";
   const where = target ? `${target.name}'s` : "this Mac's";
   const request = (id: string) => daemon.send({ type: "requestPermission", id });
@@ -268,6 +281,19 @@ function PermissionSettings() {
     return (
       <StyledPermissions>
         <p className="intro">{target ? `${target.name}'s Miks` : "This daemon"} is too old to say. Update Miks there.</p>
+      </StyledPermissions>
+    );
+  }
+
+  if (appGone) {
+    return (
+      <StyledPermissions>
+        <p className="intro">
+          Miks was updated{target ? ` on ${target.name}` : ""}, but its daemon still runs from the old copy, which is gone.
+          macOS can't tell it's Miks, so it denies programs in {where} terminals everything. What you've allowed is
+          still saved, and works again once the daemon restarts.
+        </p>
+        <Button newStyle bordered className="all" onClick={restartDaemon} children="Restart daemon…" />
       </StyledPermissions>
     );
   }

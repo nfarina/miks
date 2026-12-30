@@ -3,10 +3,8 @@ import { fonts } from "crosswing/fonts";
 import { tooltip } from "crosswing/modals/popup";
 import { PanelLayoutContext } from "crosswing/components/PanelLayout";
 import { PopupMenu, PopupMenuSeparator, PopupMenuText } from "crosswing/components/PopupMenu";
-import { useConfirm } from "crosswing/modals/confirm";
 import { usePopup } from "crosswing/modals/popup/usePopup";
 import { ChevronDown, Info, Laptop, PanelLeft, Plus, RotateCw, Settings, Trash2 } from "lucide-react";
-import { describeRunning } from "miks/shared/background";
 import { Workspace } from "miks/shared/protocol";
 import { Fragment, HTMLAttributes, KeyboardEvent, use, useEffect, useRef, useState } from "react";
 import { styled } from "styled-components";
@@ -15,7 +13,8 @@ import { padSafeArea, provideSafeArea, safeArea, safeAreaTopBar } from "crosswin
 import { daemon, useMacs } from "./daemon";
 import { addMac, useRemoveMac } from "./MacChooser";
 import { useDraggable } from "crosswing/components/draggable/useDraggable";
-import { displayPath, getSettings, updateSettings, useSettings } from "./settings";
+import { useRestartDaemon } from "./useRestartDaemon";
+import { displayPath, updateSettings, useSettings } from "./settings";
 import { backgroundSummary, STATUS_LABELS, URGENCY, waitingMessage, workspaceStatus, workspaceTitle } from "./status";
 import { StatusDot } from "./StatusDot";
 
@@ -158,23 +157,7 @@ function MacSwitcher() {
   const others = macs.filter((mac) => !mac.active);
   const status = URGENCY.find((status) => others.some((mac) => mac.status === status && status !== "idle"));
   const removing = useRemoveMac();
-  const restarting = useConfirm((name: string, lost: string[]) => ({
-    title: `Restart ${name}'s daemon?`,
-    message:
-      lost.length > 0
-        ? "Every tab comes back, but restarting stops what's running in these:"
-        : "Every tab comes back as it was, with its history and Claude session.",
-    children: lost.length > 0 && (
-      <StyledLost>
-        {lost.slice(0, 8).map((line) => (
-          <li key={line}>{line}</li>
-        ))}
-        {lost.length > 8 && <li>and {lost.length - 8} more</li>}
-      </StyledLost>
-    ),
-    destructiveText: "Restart",
-    onConfirm: () => daemon.send({ type: "restart" }),
-  }));
+  const restartDaemon = useRestartDaemon();
 
   const menu = usePopup(() => (
     <PopupMenu>
@@ -196,7 +179,7 @@ function MacSwitcher() {
       {active && (
         <PopupMenuText
           icon={<RotateCw />}
-          onClick={() => void restartDaemon(active.name, restarting.show)}
+          onClick={restartDaemon}
           children="Restart daemon…"
         />
       )}
@@ -219,28 +202,6 @@ function MacSwitcher() {
     </StyledMacSwitcher>
   );
 }
-
-/**
- * The Mac app's Restart daemon…, over the socket (the app has nothing else):
- * every tab comes back, so it always asks (the "…"), naming what won't, or
- * would be cut off mid-task.
- */
-async function restartDaemon(name: string, confirm: (name: string, lost: string[]) => void) {
-  if (!daemon.speaks(11)) {
-    return window.miks?.confirm({ message: `${name}'s Miks can't restart from here`, detail: "Update Miks there and restart its daemon there once.", button: "OK" });
-  }
-  const running = await daemon.running();
-  confirm(name, describeRunning(running ?? [], { restored: true, prefix: getSettings().hidePathPrefix, home: daemon.getSnapshot().state?.home ?? null }));
-}
-
-/** What a restart would stop, in its dialog. */
-const StyledLost = styled.ul`
-  margin: 0;
-  padding: 12px 16px 12px 32px;
-  color: ${colors.textSecondary()};
-  font: ${fonts.display({ size: 13, line: "18px" })};
-  overflow-wrap: anywhere;
-`;
 
 const StyledMacSwitcher = styled.button`
   display: flex;
